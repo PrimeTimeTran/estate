@@ -143,7 +143,7 @@ where
 {
 	pub fn start_app_events(
 		&mut self,
-		proxy: EventLoopProxy<AppEvent>,
+		_proxy: EventLoopProxy<AppEvent>,
 	) -> Result<WorkHandle<C, tokio::task::JoinHandle<()>>> {
 		let handle = self.host.worker().run_background(move |cancel| async move {
 			// tracing::debug!("🔥 APP EVENTS TASK STARTED");
@@ -160,7 +160,7 @@ where
 							current_time = 3;
 							view_idx = (view_idx + 1) % TICK_ITEMS_LENGTH;
 
-							let view = TICK_ITEMS[view_idx];
+							let _view = TICK_ITEMS[view_idx];
 
 									// tracing::debug!(
 										// "🔥 APP EVENTS TICK {:?}",

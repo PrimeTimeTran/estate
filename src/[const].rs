@@ -1,4 +1,4 @@
-use crate::{prelude::*, ui::PanelState};
+use crate::prelude::*;
 
 const DEFAULT_CTX_WINDOW_SIZE: u32 = 16_384;
 

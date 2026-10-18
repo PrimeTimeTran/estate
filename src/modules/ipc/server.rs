@@ -362,7 +362,7 @@ impl IpcServer {
 			events,
 		}
 	}
-	pub fn init<C>(&self, worker: &HostWorker<C>) -> Result<()>
+	pub fn init<C>(&self, _worker: &HostWorker<C>) -> Result<()>
 	where
 		C: Ctx,
 	{

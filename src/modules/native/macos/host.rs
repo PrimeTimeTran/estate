@@ -1,5 +1,5 @@
 use super::*;
-use crate::{IpcServer, prelude::*};
+use crate::{IpcServer};
 
 impl<C: Ctx> Host<C> {
 	pub fn start(&mut self) -> Result<WorkHandle<C, tokio::task::JoinHandle<()>>> {

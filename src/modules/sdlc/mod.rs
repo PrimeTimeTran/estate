@@ -1,75 +1,45 @@
 use anyhow::{Context as CtxAnyhow, anyhow};
-use crossterm::{
-	cursor,
-	event::{self, Event as CrosstermEvent, KeyCode, KeyEvent, KeyEventKind},
-	execute,
-	terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
-};
-use jev_sdk::{Choice, Noul, Question, Score, TypeSafeClient};
-pub use ratatui::{
-	Frame,
-	layout::{Constraint, Direction, Layout as RatatuiLayout, Position, Rect},
-	widgets::Clear,
-};
-
-use std::{
-	io::Stdout,
-	path::{Path, PathBuf},
-	process::Command,
-};
-use tokio::time::{Duration, sleep};
+use jev_sdk::{Noul, Question, Score, TypeSafeClient};
 
 use crate::{model::task::TaskResult, prelude::*};
 
 mod r#const;
-use r#const as c;
 pub use r#const::*;
 
 #[path = "./enum.rs"]
-pub mod sdlc_enum;
-pub use sdlc_enum as e;
+mod sdlc_enum;
 pub use sdlc_enum::{Status, *};
 
 mod evaluator;
-use evaluator::*;
 
 pub mod r#fn;
-pub use r#fn as f;
 pub use r#fn::*;
 
 mod generator;
-use generator::*;
 
 mod r#impl;
-use r#impl as i;
 
 mod outcome;
 use outcome::*;
 
-pub mod pipeline;
+mod pipeline;
 pub use pipeline::*;
 
 mod prompt;
 use prompt as p;
-use prompt::*;
 
 mod r#struct;
-use r#struct as s;
-pub use r#struct::{AiSession, *};
+pub use r#struct::{PLSession, *};
 
 #[path = "./trait.rs"]
-pub mod sdlc_trait;
-use sdlc_trait as t;
-use sdlc_trait::*;
+mod sdlc_trait;
+pub use sdlc_trait::*;
 
 mod stage;
-use stage::*;
 
 mod workspace;
-use workspace::*;
 
 mod ui;
-use ui as u;
 pub use ui::*;
 
 impl Context {
@@ -102,7 +72,6 @@ impl Default for Context {
 		Self::new(NativeState::default(), ApiService::default())
 	}
 }
-
 #[derive(Clone)]
 pub struct Context {
 	pub state: NativeState,

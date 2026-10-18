@@ -27,7 +27,7 @@ impl WSChanges {
 impl WSSnapshot {
 	pub fn capture(workspace: impl AsRef<Path>) -> Result<Self> {
 		let workspace = workspace.as_ref();
-		let output = Command::new("git")
+		let output = std::process::Command::new("git")
 			.args(["status", "--short", "--porcelain=v1"])
 			.current_dir(workspace)
 			.output()

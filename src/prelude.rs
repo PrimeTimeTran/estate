@@ -1,3 +1,24 @@
+/// ## Warning
+///
+/// Enabling warnings by removing the suppression macro in lib.rs makes this blow up with warnings.
+///
+/// Don't touch this unless all 3 platforms build & run using the smoke testing script below
+///
+/// [../script/git-precommit-hook.sh]
+///
+pub use crate::{
+	app_prelude::*,
+	data::{configs::*, default::*},
+	e,
+	helper::*,
+	// Verbose use/export to resolve name collisions with GRPC models.
+	model::common::{Difficulty, Language},
+	model::*,
+	service::*,
+	share::{share_prelude::*, *},
+	ui::{config::*, theme::*, *},
+	util::{time::*, *},
+};
 pub use anyhow::{self, Error, Result};
 pub use async_trait::async_trait;
 pub use chrono::{DateTime, Local, Utc};
@@ -26,27 +47,6 @@ pub use tokio::{
 pub use tokio_stream::{Stream, StreamExt, wrappers::BroadcastStream};
 pub use tokio_util::sync::CancellationToken;
 pub use uuid::Uuid;
-/// ## Warning
-///
-/// Enabling warnings by removing the suppression macro in lib.rs makes this blow up with warnings.
-///
-/// Don't touch this unless all 3 platforms build & run using the smoke testing script below
-///
-/// [../script/git-precommit-hook.sh]
-///
-pub use crate::{
-	app_prelude::*,
-	data::{configs::*, default::*},
-	e,
-	helper::*,
-	// Verbose use/export to resolve name collisions with GRPC models.
-	model::common::{Difficulty, Language},
-	model::*,
-	service::*,
-	share::{share_prelude::*, *},
-	ui::{config::*, theme::*, *},
-	util::{time::*, *},
-};
 
 /// Unstable resources
 /// Helps prevent name collisions internally as well.

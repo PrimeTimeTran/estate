@@ -1,4 +1,4 @@
-use super::{AiSession, *};
+use super::{PLSession, sdlc_trait as t, *};
 
 #[async_trait]
 impl t::GeneratorTrait for ApiGenerator {
@@ -8,7 +8,7 @@ impl t::GeneratorTrait for ApiGenerator {
 	async fn run_agent(&self, prompt: &str) -> Result<String> {
 		todo!("API generate")
 	}
-	async fn with_session(&mut self, session: &AiSession, prompt: String) -> Result<TaskResult> {
+	async fn with_session(&mut self, session: &PLSession, prompt: String) -> Result<TaskResult> {
 		todo!("with_session")
 	}
 	fn clone_box(&self) -> Box<dyn GeneratorTrait> {
@@ -67,7 +67,7 @@ impl t::GeneratorTrait for LocalGenerator {
 				.unwrap_or_else(|| "Agent completed".to_string()),
 		)
 	}
-	async fn with_session(&mut self, session: &AiSession, prompt: String) -> Result<TaskResult> {
+	async fn with_session(&mut self, session: &PLSession, prompt: String) -> Result<TaskResult> {
 		let task = AgentTask::new(prompt.to_string());
 		let result = self.runtime.from_session(task, session).await?;
 		Ok(result)

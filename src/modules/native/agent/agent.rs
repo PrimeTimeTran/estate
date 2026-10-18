@@ -307,7 +307,7 @@ impl Agent {
 	pub fn with_cwd(cwd: impl Into<PathBuf>) -> Self {
 		Self::with_workspace(CtxWorkspace::from_cwd(cwd))
 	}
-	pub fn with_ctx(ctx: AgentCtx, _session: &AiSession) -> Result<Self> {
+	pub fn with_ctx(ctx: AgentCtx, _session: &PLSession) -> Result<Self> {
 		Ok(Self {
 			files_seen: 0,
 			tokens_seen: 0,
@@ -948,7 +948,7 @@ impl AgentTask {
 		self.recovery_prompt = Some(prompt.into());
 		self
 	}
-	pub fn from_session(session: &AiSession) -> Result<Self> {
+	pub fn from_session(session: &PLSession) -> Result<Self> {
 		Ok(Self {
 			id: Uuid::new_v4(),
 			prompt: session.prompt.clone(),
@@ -995,12 +995,12 @@ impl AgentCtx {
 			todo: Vec::new(),
 		}
 	}
-	pub fn from_session(session: &AiSession) -> Result<Self> {
+	pub fn from_session(session: &PLSession) -> Result<Self> {
 		let workspace = CtxWorkspace::from_session(session)?;
 		Self::from_session_with_workspace(session, &workspace)
 	}
 	pub fn from_session_with_workspace(
-		session: &AiSession,
+		session: &PLSession,
 		workspace: &CtxWorkspace,
 	) -> Result<Self> {
 		Ok(Self {

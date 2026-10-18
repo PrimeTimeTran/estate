@@ -1,10 +1,7 @@
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 
-use estate::{
-	new_agent_system,
-	sdlc::{sdlc_trait::GeneratorTrait, *},
-};
+use estate::{new_agent_system, sdlc::*};
 
 #[derive(Debug)]
 struct Args {

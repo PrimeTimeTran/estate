@@ -1,6 +1,7 @@
 use anyhow::bail;
 
 use super::*;
+
 fn verify_created_files(plan: &BuildPlan, workspace: &CtxWorkspace) -> Result<()> {
 	for file in &plan.files {
 		let path = workspace.cwd.join(&file.path);
@@ -146,7 +147,7 @@ pub fn git_status() -> Result<String> {
 	Ok(String::from_utf8(output.stdout)?)
 }
 pub fn persist_evaluation(
-	session: &mut AiSession,
+	session: &mut PLSession,
 	evaluation: &QACheck,
 	attempt: Attempt,
 ) -> Result<()> {
@@ -224,16 +225,16 @@ pub fn slugify(input: &str) -> String {
 }
 
 pub async fn monitor<F, T>(
-	stage: Stage,
-	attempt: u32,
-	run_started: Instant,
-	phase: &'static str,
+	_stage: Stage,
+	_attempt: u32,
+	_run_started: Instant,
+	_phase: &'static str,
 	future: F,
 ) -> T
 where
 	F: Future<Output = T>,
 {
-	let started = Instant::now();
+	let _started = Instant::now();
 	tokio::pin!(future);
 	let mut ticker = tokio::time::interval(STATUS_INTERVAL);
 	loop {

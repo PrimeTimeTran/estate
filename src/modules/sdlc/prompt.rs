@@ -76,7 +76,7 @@ pub fn expected_outputs_from_plan(plan: &str) -> Result<Vec<PathBuf>> {
 	let contract = lines[contract_index + 1..].join("\n");
 
 	// The template may contain explanatory prose before the JSON fence.
-	let json = contract
+	let _json = contract
 		.find("```json")
 		.map(|index| &contract[index + "```json".len()..])
 		.and_then(|rest| rest.split_once("```").map(|(json, _)| json.trim()))

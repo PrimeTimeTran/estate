@@ -77,7 +77,7 @@ pub fn fmt_manifest(manifest: &BuildManifest) -> String {
 	output
 }
 
-pub fn fmt_output(label: &str, content: &str, max_chars: usize, max_lines: usize) -> String {
+pub fn fmt_output(_label: &str, content: &str, max_chars: usize, max_lines: usize) -> String {
 	let total_chars = content.chars().count();
 	let total_lines = content.lines().count();
 

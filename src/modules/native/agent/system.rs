@@ -15,7 +15,7 @@ pub async fn handle_event(event: AgentEvent, runtime: &AgentRuntime) {
 	}
 }
 pub fn new_agent_system() -> (AgentBus, AgentRuntime, UnboundedReceiver<RuntimeEvent>) {
-	let (cmd_tx, cmd_rx) = unbounded_channel::<AgentEvent>();
+	let (cmd_tx, _cmd_rx) = unbounded_channel::<AgentEvent>();
 	let (event_tx, event_rx) = unbounded_channel::<RuntimeEvent>();
 	let bus = AgentBus {
 		tx: cmd_tx,
@@ -32,10 +32,6 @@ pub fn new_agent_system() -> (AgentBus, AgentRuntime, UnboundedReceiver<RuntimeE
 impl AgentSystem {
 	pub fn add_file(&mut self, path: impl Into<PathBuf>) -> Result<()> {
 		self.runtime.workspace.add_file(path)
-	}
-	pub fn add_session(&mut self, session: &AiSession) -> Result<&mut Self> {
-		// self.runtime.add_session(session)?;
-		Ok(self)
 	}
 	pub fn new() -> Self {
 		let (cmd_tx, _cmd_rx) = unbounded_channel::<AgentEvent>();
@@ -62,15 +58,7 @@ impl AgentSystem {
 	}
 }
 impl CtxWorkspace {
-	pub fn new(files: Vec<FileInfo>) -> Self {
-		Self {
-			files,
-			files_wip: Vec::new(),
-			files_todo: Vec::new(),
-			cwd: std::env::current_dir().unwrap_or_default(),
-		}
-	}
-	pub fn from_session(session: &AiSession) -> Result<Self> {
+	pub fn from_session(session: &PLSession) -> Result<Self> {
 		let mut files = Vec::new();
 		for entry in std::fs::read_dir(&session.dir)? {
 			let entry = entry?;
@@ -97,36 +85,6 @@ impl CtxWorkspace {
 		self.files.push(file);
 
 		Ok(())
-	}
-	pub fn from_sdlc_session(session: &AiSession) -> Result<Self> {
-		tracing::info!("from_sdlc_session workspace");
-		let cwd = session.dir.clone();
-		let files = [
-			SrcArtifact::Intent,
-			SrcArtifact::Spec,
-			SrcArtifact::Plan,
-			SrcArtifact::Progress,
-		]
-		.into_iter()
-		.map(|file| {
-			let path = file.path(&cwd);
-			FileInfo::from_path(&path)
-		})
-		.collect::<Result<Vec<_>>>()?;
-		Ok(Self {
-			cwd,
-			files,
-			files_wip: Vec::new(),
-			files_todo: Vec::new(),
-		})
-	}
-	pub fn load() -> anyhow::Result<Self> {
-		Ok(Self {
-			files: Vec::new(),
-			files_wip: Vec::new(),
-			files_todo: Vec::new(),
-			cwd: std::env::current_dir()?,
-		})
 	}
 	pub fn from_cwd(cwd: impl Into<PathBuf>) -> Self {
 		Self {

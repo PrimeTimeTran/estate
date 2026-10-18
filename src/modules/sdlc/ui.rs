@@ -646,7 +646,7 @@ use crossterm::{
 };
 
 impl AiView {
-	pub fn apply(&mut self, event: sdlc_enum::SdlcEvent) {
+	pub fn apply(&mut self, event: SdlcEvent) {
 		match event {
 			SdlcEvent::RunBegin => {
 				self.runtime.phase = Phase::Starting;

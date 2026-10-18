@@ -1,9 +1,5 @@
 use super::*;
-
-use crate::{
-	native::poc::McpClient,
-	prelude::{vfs as VfsPrev, *},
-};
+use crate::{native::poc::McpClient, prelude::*};
 
 use Error;
 use std::os::unix::fs::MetadataExt;

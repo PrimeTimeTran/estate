@@ -75,7 +75,7 @@ impl Pipeline {
 	pub fn attempt_reset(&mut self) {
 		self.stage_attempt = 1;
 	}
-	pub fn summarize_goal(intent: &str) -> Result<String> {
+	pub fn summarize_goal(_intent: &str) -> Result<String> {
 		Ok(String::from("create-sdlc-pipeline"))
 	}
 	pub async fn wait_for_intervention(
@@ -227,7 +227,7 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 		self.runtime.persist_progress(msg)?;
 		Ok(())
 	}
-	fn session(&self) -> &AiSession {
+	fn session(&self) -> &PLSession {
 		&self.runtime.session
 	}
 	fn stage_dir(&self) -> PathBuf {
@@ -740,7 +740,6 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 		Ok(())
 	}
 	async fn on_intent(&mut self, input: StageInput) -> Result<RunResult> {
-		let (session_dir) = self.stage_dir();
 		let goal = self.session().prompt.clone();
 		if self.pipeline.stage != Stage::Intent {
 			return Err(anyhow!(
@@ -771,7 +770,7 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 		Ok(RunResult::Intent)
 	}
 	async fn on_spec(&mut self, input: StageInput) -> Result<RunResult> {
-		let (session_dir) = self.stage_dir();
+		let session_dir = self.stage_dir();
 		if self.pipeline.stage != Stage::Spec {
 			return Err(anyhow!(
 				"cannot execute Spec stage while pipeline is at {:?}",
@@ -814,10 +813,6 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 		Ok(RunResult::Spec)
 	}
 	async fn on_plan(&mut self, input: StageInput) -> Result<RunResult> {
-		tracing::info!("on_plan: ENTER");
-
-		let (session_dir) = self.stage_dir();
-
 		if self.pipeline.stage != Stage::Plan {
 			return Err(anyhow!(
 				"cannot execute Plan stage while pipeline is at {:?}",
@@ -895,7 +890,7 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 	// SDLC_RESUME=1 SDLC_PLAIN=1 cargo run --bin sdlc --features sdlc
 	// Alternate Build implementation.
 	// Keeps the existing on_build() path unchanged.
-	async fn on_build(&mut self, input: StageInput) -> Result<RunResult> {
+	async fn on_build(&mut self, _input: StageInput) -> Result<RunResult> {
 		log::event(E::BuildBegin);
 		let (session_dir, intent, spec, plan) = self.build_phase_prepare().await?;
 		let workspace = self.runtime.session.workspace_owned();
@@ -990,14 +985,13 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 	async fn build_phase_assess(
 		&mut self,
 		log_dir: &Path,
-		intent: &str,
-		spec: &str,
+		_intent: &str,
+		_spec: &str,
 		plan: &str,
 	) -> Result<BuildManifest> {
 		log::event(E::BuildAssess);
 		let phase_started = std::time::Instant::now();
 		section!("MANIFEST BUILD PHASE START: Orient");
-
 		let manifest = match self.runtime.system.runtime.assess(plan).await {
 			Ok(manifest) => manifest,
 			Err(error) => {
@@ -1228,7 +1222,7 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 		Ok((log_dir, intent, spec, plan))
 	}
 
-	async fn on_qa(&mut self, input: StageInput) -> Result<RunResult> {
+	async fn on_qa(&mut self, _input: StageInput) -> Result<RunResult> {
 		let verification = self.run_qa_checks(self.pipeline.stage).await?;
 		self.runtime.persist_progress(&format!(
 			"Verification completed: passed={}",
@@ -1286,7 +1280,6 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 			evaluations,
 		})
 	}
-
 	async fn stage_deploy(&mut self) -> Result<()> {
 		todo!("sdlc deploy")
 	}
@@ -1296,7 +1289,6 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 	async fn stage_complete(&mut self) -> Result<RunControl> {
 		todo!("WOW DONE!")
 	}
-
 	async fn wait_for_intervention(
 		&mut self,
 		stage: Stage,
@@ -1351,7 +1343,7 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 		tracing::info!("Context: Ctx> _Runner");
 		let mut pending_input = None;
 		let mut stage = self.pipeline.stage;
-		let mut stage_outcomes: Vec<StageOutcome> = Vec::new();
+		let stage_outcomes: Vec<StageOutcome> = Vec::new();
 		log::event(&E::RunBegin);
 		loop {
 			let attempt = self.next_attempt(stage)?;
@@ -1488,19 +1480,19 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 }
 
 impl<C: Ctx> _Runtime<C> {
-	fn bootstrap(ctx: &Kontex, goal: &str, resume: bool) -> anyhow::Result<AiSession> {
+	fn bootstrap(ctx: &Kontex, goal: &str, resume: bool) -> anyhow::Result<PLSession> {
 		if resume {
 			Self::load_session(ctx)
 		} else {
 			Self::create_session(ctx, goal)
 		}
 	}
-	fn create_session(ctx: &Kontex, intent: impl Into<String>) -> anyhow::Result<AiSession> {
+	fn create_session(ctx: &Kontex, intent: impl Into<String>) -> anyhow::Result<PLSession> {
 		let intent = intent.into();
 		let title = Pipeline::summarize_goal(&intent)?;
 		let dir = Self::init_session(ctx, &title)?;
 		Self::init_templates(ctx, &dir)?;
-		let session = AiSession::new(title, intent, dir)?;
+		let session = PLSession::new(title, intent, dir)?;
 		ctx.session_save(&session)?;
 		Ok(session)
 	}
@@ -1626,12 +1618,12 @@ impl<C: Ctx> _Runtime<C> {
 	fn session_read(&mut self, name: &str) -> Result<String> {
 		read_from_session(name, self.session()?)
 	}
-	fn session(&mut self) -> Result<&mut AiSession> {
+	fn session(&mut self) -> Result<&mut PLSession> {
 		Ok(&mut self.session)
 	}
-	fn load_session(ctx: &Kontex) -> anyhow::Result<AiSession> {
+	fn load_session(ctx: &Kontex) -> anyhow::Result<PLSession> {
 		let mut session = ctx
-			.session_load::<AiSession>()?
+			.session_load::<PLSession>()?
 			.ok_or_else(|| anyhow::anyhow!("No saved SDLC session is available to resume"))?;
 		if session.workspace == session.dir || !session.workspace.is_dir() {
 			session.workspace = session.cwd.clone();
@@ -1663,7 +1655,7 @@ impl<C: Ctx> _Runtime<C> {
 		qa: Evaluator,
 		system: AgentSystem,
 		generator: Box<dyn GeneratorTrait>,
-		session: AiSession,
+		session: PLSession,
 		runtime: Arc<NativeRuntime<C>>,
 		event_bus: EventBus,
 	) -> Self {
@@ -1771,14 +1763,12 @@ impl<C: Ctx> _Runtime<C> {
 				}
 				Err(error) => (false, error.to_string()),
 			};
-
 			results.push(CheckResult {
 				name: format!("required file {}", required_file.display()),
 				passed,
 				output: Some(output),
 			});
 		}
-
 		Ok(results)
 	}
 }
@@ -1794,7 +1784,7 @@ pub struct _Runtime<Context: Ctx> {
 	pub qa: Evaluator,
 	pub system: AgentSystem,
 	pub generator: Box<dyn GeneratorTrait>,
-	pub session: AiSession,
+	pub session: PLSession,
 	pub event_bus: EventBus,
 	pub runtime: Arc<NativeRuntime<Context>>,
 

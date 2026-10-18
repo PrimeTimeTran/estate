@@ -307,7 +307,7 @@ where
 			..
 		} = output;
 
-		let view = surface_texture
+		let _view = surface_texture
 			.texture
 			.create_view(&wgpu::TextureViewDescriptor::default());
 
@@ -770,15 +770,6 @@ where
 	}
 }
 
-// pub struct AppWindow<C, S>
-// where
-// 	C: Ctx,
-// {
-// 	// pub runtime: NativeRuntime,
-// 	pub kind: WindowType,
-// 	pub view: ViewType,
-// 	pub window: Window<C, S>,
-// }
 pub struct GlobalHotkeys {
 	hotkey_id: u32,
 	manager: GlobalHotKeyManager,

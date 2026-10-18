@@ -1,8 +1,4 @@
-use crate::prelude::{
-	keymap::{Action, Binding, Context},
-	shared::Binding as OldKeyBinding,
-	*,
-};
+use crate::prelude::*;
 
 impl SwiftNativeEvent {
 	pub fn into_native_event(self) -> Option<NativeEvent> {

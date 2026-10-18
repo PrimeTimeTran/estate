@@ -1,10 +1,8 @@
 use jev_sdk::{NoulAnswer, ScoreAnswer};
 
-pub use ratatui::Frame;
+use super::{PLSession, *};
 
-use super::{AiSession, *};
-
-impl AiSession {
+impl PLSession {
 	fn create_readable(&self) -> String {
 		let current = Utc::now();
 		current.format(FMT_HUMAN_READABLE).to_string()
@@ -35,7 +33,7 @@ impl AiSession {
 		self.workspace.clone()
 	}
 }
-impl crate::traits::DateableSession for AiSession {
+impl crate::traits::DateableSession for PLSession {
 	fn start(&self) -> Option<DateTime<Utc>> {
 		Some(self.time_created)
 	}
@@ -92,7 +90,7 @@ impl CtxEvaluation {
 				.ok_or_else(|| anyhow::anyhow!("verification artifact not loaded")),
 		}
 	}
-	pub fn load(session: &AiSession, stage: Stage) -> Result<Self> {
+	pub fn load(session: &PLSession, stage: Stage) -> Result<Self> {
 		let read = |file: SrcArtifact| -> Option<String> { file.read(&session.dir).ok() };
 		Ok(Self {
 			stage,
@@ -229,7 +227,6 @@ impl SdlcInput {
 	}
 }
 
-
 impl Step {
 	pub fn stage(self) -> Option<Stage> {
 		match self {
@@ -256,7 +253,7 @@ impl Step {
 }
 
 fn fnnn() {
-	let anti_stuck_rules = vec![
+	let _anti_stuck_rules = vec![
 		"Always make forward progress. If the current approach is blocked, change approach.",
 		"Inspect before acting when the required state is unknown.",
 		"After modifying files, inspect or execute the result before deciding the task is complete.",
@@ -285,7 +282,7 @@ fn fnnn() {
 }
 
 fn hithere() {
-	let anti_stuck_rules = vec![
+	let _anti_stuck_rules = vec![
 		"Always make forward progress. If the current approach is blocked, change approach.",
 		"Inspect before acting when the required state is unknown.",
 		"After modifying files, inspect or execute the result before deciding the task is complete.",

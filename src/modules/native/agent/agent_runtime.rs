@@ -7,25 +7,11 @@ impl AgentRuntime {
 	pub fn workspace(&self) -> &CtxWorkspace {
 		&self.workspace
 	}
-	pub async fn run_agent_with_sdlc(
-		&self,
-		task: AgentTask,
-		sdlc_dir: impl AsRef<std::path::Path>,
-	) -> Result<TaskResult> {
-		let agent = Agent::with_cwd(sdlc_dir.as_ref().to_path_buf());
-		agent.run_agent_loop(task, self.event_tx.clone()).await
-	}
-	pub async fn from_session(&self, task: AgentTask, session: &AiSession) -> Result<TaskResult> {
+	pub async fn from_session(&self, task: AgentTask, session: &PLSession) -> Result<TaskResult> {
 		let ctx = AgentCtx::from_session_with_workspace(session, &self.workspace)?;
 		let agent = Agent::with_ctx(ctx, session)?;
 		agent.run_agent_loop(task, self.event_tx.clone()).await
 	}
-	pub async fn send_prompt(&self, prompt: &str) -> Result<String> {
-		let task = AgentTask::new(prompt.to_string());
-		let agent = Agent::with_workspace(self.workspace.clone());
-		agent.run_agent(prompt).await
-	}
-
 	pub async fn generate(&self, prompt: &str) -> Result<String> {
 		if prompt.trim().is_empty() {
 			return Err(anyhow!("AgentRuntime generate prompt is empty"));

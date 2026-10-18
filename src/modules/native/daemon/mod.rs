@@ -463,11 +463,11 @@ pub struct AnalyzeLoop {
 impl AnalyzeLoop {
 	pub async fn run(self) {
 		todo!("AnalyzeLoop run");
-		let actions = ActionRegistry::from_analysis(&self.workspace);
+		let _actions = ActionRegistry::from_analysis(&self.workspace);
 		while let Some(request) = self.rx.recv().await {
 			match request {
 				AnalysisRequest::AnalyzeWorkspace => {
-					let _analyze_action = actions.iter().find(|a| a.title == "analyze.workspace");
+					let _analyze_action = _actions.iter().find(|a| a.title == "analyze.workspace");
 				}
 			}
 		}

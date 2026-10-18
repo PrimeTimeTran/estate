@@ -4,7 +4,6 @@ use owo_colors::OwoColorize;
 use std::sync::OnceLock;
 use std::time::Instant;
 use terminal_size::{Width, terminal_size};
-use unicode_width::UnicodeWidthStr;
 
 static PROCESS_START: OnceLock<Instant> = OnceLock::new();
 

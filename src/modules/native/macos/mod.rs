@@ -1,5 +1,3 @@
-use crate::prelude::*;
-
 pub use anyhow::{Context as CtxAnyhow, Result};
 pub use core_foundation::runloop::{CFRunLoop, kCFRunLoopCommonModes, kCFRunLoopDefaultMode};
 pub use core_graphics::{
@@ -10,6 +8,8 @@ pub use core_graphics::{
 };
 pub use mach2::mach_time;
 pub use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
+
+use crate::prelude::*;
 
 pub mod app_macos;
 pub use app_macos::*;

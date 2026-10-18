@@ -12,7 +12,7 @@ pub trait GeneratorTrait: Send + Sync + Debug {
 
 	async fn generate(&self, prompt: &str) -> Result<String>;
 	async fn run_agent(&self, prompt: &str) -> Result<String>;
-	async fn with_session(&mut self, session: &AiSession, prompt: String) -> Result<TaskResult>;
+	async fn with_session(&mut self, session: &PLSession, prompt: String) -> Result<TaskResult>;
 }
 
 #[async_trait::async_trait]
@@ -22,7 +22,7 @@ pub trait RunnerTrait {
 	async fn run(&mut self, ctx: &mut Self::Context) -> Result<Self::Output>;
 }
 pub trait StageTrait {
-	fn checkpoint(&self, ctx: &mut Context) -> Result<()> {
+	fn checkpoint(&self, _ctx: &mut Context) -> Result<()> {
 		Ok(())
 	}
 	fn cleanup(&self, _ctx: &mut Context) -> Result<()> {
@@ -67,6 +67,6 @@ pub struct Context {
 	pub stage: Stage,
 	pub phase: Phase,
 	pub attempt: u32,
-	pub session: AiSession,
+	pub session: PLSession,
 	pub log_dir: PathBuf,
 }

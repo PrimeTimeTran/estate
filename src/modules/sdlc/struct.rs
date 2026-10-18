@@ -1,8 +1,7 @@
 use super::*;
-use ratatui::Frame;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AiSession {
+pub struct PLSession {
 	pub id: Uuid,
 	pub title: String,
 	pub prompt: String,
@@ -77,7 +76,7 @@ pub struct CtxEvaluation {
 #[derive(Clone, Debug)]
 pub struct Evaluator {
 	pub jev: TypeSafeClient,
-	pub session: AiSession,
+	pub session: PLSession,
 }
 #[derive(Debug, Clone)]
 pub struct Evaluation {

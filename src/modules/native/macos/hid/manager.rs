@@ -1,6 +1,5 @@
 use crate::prelude::{
 	keymap::{Action, Binding, Context},
-	shared::Binding as OldKeyBinding,
 	*,
 };
 
@@ -818,10 +817,10 @@ impl MacosHid {
 		}
 		match serde_json::from_value::<HidMessage>(value) {
 			Ok(message) => Some(message),
-			Err(error) => None,
+			Err(_error) => None,
 		}
 	}
-	fn handle_action(&self, action: String) {
+	fn handle_action(&self, _action: String) {
 		// tracing::debug!(
 		// 		action = %action,
 		// 		"🍎 Swift action received"
@@ -936,7 +935,7 @@ impl MacosHid {
 	fn log_key_event(&self, event: &NativeEvent) {
 		match &event.kind {
 			NativeEventKind::KeyDown { key_code } => {
-				let key = Self::key_from_code(*key_code);
+				let _key = Self::key_from_code(*key_code);
 
 				// tracing::debug!(
 				// key_code,
