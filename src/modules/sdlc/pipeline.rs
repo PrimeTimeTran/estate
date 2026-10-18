@@ -3,6 +3,47 @@ use super::*;
 use super::SdlcEvent as E;
 use crate::agent::fmt::fmt_manifest;
 
+// Steps to complete the pipeline
+trait TraitPL {
+	type Stage: StageTrait;
+	fn id(&self) -> &PipelineId;
+	fn name(&self) -> &'static str;
+	fn description(&self) -> &'static str {
+		""
+	}
+	fn stages(&self) -> &[Self::Stage];
+	fn stage(&self, name: &str) -> Option<&Self::Stage> {
+		self.stages().iter().find(|stage| stage.name() == name)
+	}
+	fn first_stage(&self) -> Option<&Self::Stage> {
+		self.stages().first()
+	}
+	fn next_stage(&self, current: &str) -> Option<&Self::Stage> {
+		let stages = self.stages();
+		let index = stages.iter().position(|stage| stage.name() == current)?;
+		stages.get(index + 1)
+	}
+	fn previous_stage(&self, current: &str) -> Option<&Self::Stage> {
+		let stages = self.stages();
+		let index = stages.iter().position(|stage| stage.name() == current)?;
+		index.checked_sub(1).and_then(|index| stages.get(index))
+	}
+	fn validate(&self) -> Result<()> {
+		let stages = self.stages();
+		anyhow::ensure!(!stages.is_empty(), "Pipeline has no stages");
+		for (index, stage) in stages.iter().enumerate() {
+			anyhow::ensure!(
+				!stages[..index]
+					.iter()
+					.any(|previous| previous.name() == stage.name()),
+				"Duplicate stage name: {}",
+				stage.name(),
+			);
+		}
+		Ok(())
+	}
+}
+
 impl Pipeline {
 	fn transition(&mut self, next: Stage) -> Result<()> {
 		let valid = matches!(
@@ -58,6 +99,13 @@ impl Pipeline {
 			.await
 			.ok_or_else(|| anyhow!("SDLC input channel closed"))?;
 		match input {
+			SdlcInput::Abort => {
+				log::event(E::InterventionResolved {
+					stage,
+					action: "abort".into(),
+				});
+				Ok(Intervention::Abort)
+			}
 			SdlcInput::Human(string) => {
 				log::event(E::HumanInput {
 					stage,
@@ -69,13 +117,6 @@ impl Pipeline {
 				});
 				Ok(Intervention::Human(string))
 			}
-			SdlcInput::Retry => {
-				log::event(E::InterventionResolved {
-					stage,
-					action: "retry".into(),
-				});
-				Ok(Intervention::Retry)
-			}
 			SdlcInput::ProvideContext(context) => {
 				log::event(E::InterventionResolved {
 					stage,
@@ -83,19 +124,19 @@ impl Pipeline {
 				});
 				Ok(Intervention::ProvideContext(context))
 			}
+			SdlcInput::Retry => {
+				log::event(E::InterventionResolved {
+					stage,
+					action: "retry".into(),
+				});
+				Ok(Intervention::Retry)
+			}
 			SdlcInput::Reviewed => {
 				log::event(E::InterventionResolved {
 					stage,
 					action: "reviewed".into(),
 				});
 				Ok(Intervention::Reviewed)
-			}
-			SdlcInput::Abort => {
-				log::event(E::InterventionResolved {
-					stage,
-					action: "abort".into(),
-				});
-				Ok(Intervention::Abort)
 			}
 			SdlcInput::Revision { evaluation } => {
 				log::event(E::InterventionResolved {
@@ -117,13 +158,13 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 		Ok(())
 	}
 	fn write(&mut self, content: &str) -> Result<()> {
-		let (session_dir) = self.stage_dir();
+		let (log_dir) = self.stage_dir();
 		let stage = self.pipeline.stage.clone();
 		let filename = format!("{stage:?}").to_lowercase() + ".md";
-		let output_path = session_dir.join(&filename);
+		let output_path = log_dir.join(&filename);
 		tracing::info!(
 				stage = ?stage,
-				session_dir = %session_dir.display(),
+				log_dir = %log_dir.display(),
 				filename = %filename,
 				output_path = %output_path.display(),
 				content_len = content.len(),
@@ -200,8 +241,6 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 		// Move the ORIGINAL implementation of run_stage here.
 		todo!("move existing implementation here")
 	}
-
-	/// Execute exactly one attempt.
 	async fn execute_attempt_with_input(
 		&mut self,
 		stage: Stage,
@@ -223,14 +262,8 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 		Ok(outcome)
 	}
 	async fn execute_attempt_inner(&mut self, stage: Stage) -> Result<AttemptOutcome> {
-		// Move your original execute_attempt implementation here.
 		todo!("move existing implementation here")
 	}
-
-	/// "Given this decision, what actions/state changes must happen?"
-	///
-	/// Applies the decision to the pipeline/session and returns control
-	/// to the outer run loop.
 	async fn apply(
 		&mut self,
 		outcome: AttemptOutcome,
@@ -238,25 +271,104 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 		input_rx: &mut UnboundedReceiver<SdlcInput>,
 		pending_input: &mut Option<SdlcInput>,
 	) -> Result<RunControl> {
-		log_it("apply");
 		let stage = outcome.stage();
 		let attempt = outcome.attempt();
-
 		match decision {
+			Decision::AwaitHuman => {
+				log::event(E::PhaseChanged {
+					stage,
+					phase: Phase::AwaitingHuman,
+				});
+
+				let intervention = self
+					.wait_for_intervention(
+						stage,
+						attempt,
+						format!("Stage {stage:?} requires human intervention"),
+						input_rx,
+					)
+					.await?;
+				match intervention {
+					Intervention::Retry => {
+						if attempt.number >= attempt.max {
+							return Ok(RunControl::Exit(PipelineStatus::Failed));
+						}
+						self.pipeline.attempt_bump();
+						self.handle_retry(stage, attempt).await?;
+						Ok(RunControl::RetryStage)
+					}
+					Intervention::Revision { evaluation } => {
+						*pending_input = Some(SdlcInput::Revision { evaluation });
+						self.pipeline.retry(stage)?;
+
+						Ok(RunControl::RetryStage)
+					}
+					Intervention::Revise => {
+						self
+							.handle_revision(stage, attempt, outcome, input_rx, pending_input)
+							.await?;
+						Ok(RunControl::RetryStage)
+					}
+					Intervention::Reviewed => Ok(RunControl::RetryStage),
+					Intervention::ProvideContext(context) => {
+						*pending_input = None;
+
+						self
+							.runtime
+							.persist_progress(&format!("Human provided context: {context}"))?;
+						Ok(RunControl::RetryStage)
+					}
+
+					Intervention::Abort => {
+						log::event(E::Failed {
+							stage: Some(stage),
+							error: "aborted by user".into(),
+						});
+						Ok(RunControl::Exit(PipelineStatus::Interrupted))
+					}
+					Intervention::Human(_) => Ok(RunControl::Exit(PipelineStatus::Interrupted)),
+				}
+			}
+			Decision::Complete => {
+				log::event(E::PhaseChanged {
+					stage,
+					phase: Phase::Completed,
+				});
+				self
+					.runtime
+					.persist_progress(&format!("{} completed", stage))?;
+				log::event(E::Completed);
+				Ok(RunControl::Exit(PipelineStatus::Complete))
+			}
 			Decision::Continue => {
 				let next = stage
 					.next()
 					.ok_or_else(|| anyhow!("Stage {stage:?} has no next stage"))?;
-
 				self.transition(next)?;
 				log::event(E::StageTransitioned {
 					from: stage,
 					to: next,
 				});
-
 				Ok(RunControl::Continue)
 			}
+			Decision::Exit => {
+				log::event(E::Failed {
+					stage: Some(stage),
+					error: format!("Stage {stage:?} exited on attempt {}", attempt.number),
+				});
+				Ok(RunControl::Exit(PipelineStatus::Interrupted))
+			}
+			Decision::Fail => {
+				log::event(E::Failed {
+					stage: Some(stage),
+					error: format!("Stage {stage:?} failed on attempt {}", attempt.number),
+				});
 
+				self
+					.runtime
+					.persist_progress(&format!("{} failed", stage))?;
+				Ok(RunControl::Exit(PipelineStatus::Failed))
+			}
 			Decision::Retry => {
 				if attempt.number >= attempt.max {
 					tracing::warn!(
@@ -288,13 +400,10 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 					"Retrying stage {} (attempt {}/{})",
 					stage, next_attempt, attempt.max,
 				))?;
-
 				self.pipeline.attempt_bump();
 				self.handle_retry(stage, attempt).await?;
-
 				Ok(RunControl::RetryStage)
 			}
-
 			Decision::Revise => {
 				self
 					.runtime
@@ -303,105 +412,6 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 				// TODO: Restore revision handling here if this branch is
 				// intended to perform the revision directly.
 				Ok(RunControl::RetryStage)
-			}
-
-			Decision::AwaitHuman => {
-				log::event(E::PhaseChanged {
-					stage,
-					phase: Phase::AwaitingHuman,
-				});
-
-				let intervention = self
-					.wait_for_intervention(
-						stage,
-						attempt,
-						format!("Stage {stage:?} requires human intervention"),
-						input_rx,
-					)
-					.await?;
-
-				match intervention {
-					Intervention::Retry => {
-						if attempt.number >= attempt.max {
-							return Ok(RunControl::Exit(PipelineStatus::Failed));
-						}
-
-						self.pipeline.attempt_bump();
-						self.handle_retry(stage, attempt).await?;
-
-						Ok(RunControl::RetryStage)
-					}
-					Intervention::Revision { evaluation } => {
-						*pending_input = Some(SdlcInput::Revision { evaluation });
-						self.pipeline.retry(stage)?;
-
-						Ok(RunControl::RetryStage)
-					}
-
-					Intervention::Revise => {
-						self
-							.handle_revision(stage, attempt, outcome, input_rx, pending_input)
-							.await?;
-
-						Ok(RunControl::RetryStage)
-					}
-
-					Intervention::Reviewed => Ok(RunControl::RetryStage),
-
-					Intervention::ProvideContext(context) => {
-						*pending_input = None;
-
-						self
-							.runtime
-							.persist_progress(&format!("Human provided context: {context}"))?;
-
-						Ok(RunControl::RetryStage)
-					}
-
-					Intervention::Abort => {
-						log::event(E::Failed {
-							stage: Some(stage),
-							error: "aborted by user".into(),
-						});
-
-						Ok(RunControl::Exit(PipelineStatus::Interrupted))
-					}
-
-					Intervention::Human(_) => Ok(RunControl::Exit(PipelineStatus::Interrupted)),
-				}
-			}
-
-			Decision::Fail => {
-				log::event(E::Failed {
-					stage: Some(stage),
-					error: format!("Stage {stage:?} failed on attempt {}", attempt.number),
-				});
-
-				self
-					.runtime
-					.persist_progress(&format!("{} failed", stage))?;
-
-				Ok(RunControl::Exit(PipelineStatus::Failed))
-			}
-
-			Decision::Exit => {
-				log::event(E::Failed {
-					stage: Some(stage),
-					error: format!("Stage {stage:?} exited on attempt {}", attempt.number),
-				});
-
-				Ok(RunControl::Exit(PipelineStatus::Interrupted))
-			}
-			Decision::Complete => {
-				log::event(E::PhaseChanged {
-					stage,
-					phase: Phase::Completed,
-				});
-				self
-					.runtime
-					.persist_progress(&format!("{} completed", stage))?;
-				log::event(E::Completed);
-				Ok(RunControl::Exit(PipelineStatus::Complete))
 			}
 		}
 	}
@@ -423,6 +433,31 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 		});
 		let input = input_rx.recv().await.context("SDLC input channel closed")?;
 		match input {
+			SdlcInput::Abort => {
+				log::event(E::Failed {
+					stage: Some(stage),
+					error: "aborted by user".into(),
+				});
+
+				Ok(RunControl::Exit(PipelineStatus::Interrupted))
+			}
+			SdlcInput::Human(input) => {
+				*pending_input = Some(SdlcInput::Human(input));
+				self.pipeline.retry(stage)?;
+
+				Ok(RunControl::Continue)
+			}
+			SdlcInput::ProvideContext(context) => {
+				*pending_input = Some(SdlcInput::ProvideContext(context));
+				self.pipeline.retry(stage)?;
+
+				Ok(RunControl::Continue)
+			}
+			SdlcInput::Revision { evaluation } => {
+				*pending_input = Some(SdlcInput::Revision { evaluation });
+				self.pipeline.retry(stage)?;
+				Ok(RunControl::Continue)
+			}
 			SdlcInput::Retry => {
 				self.pipeline.retry(stage)?;
 				Ok(RunControl::Continue)
@@ -437,33 +472,6 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 					to: next,
 				});
 				Ok(RunControl::Continue)
-			}
-
-			SdlcInput::Human(input) => {
-				*pending_input = Some(SdlcInput::Human(input));
-				self.pipeline.retry(stage)?;
-
-				Ok(RunControl::Continue)
-			}
-
-			SdlcInput::ProvideContext(context) => {
-				*pending_input = Some(SdlcInput::ProvideContext(context));
-				self.pipeline.retry(stage)?;
-
-				Ok(RunControl::Continue)
-			}
-			SdlcInput::Revision { evaluation } => {
-				*pending_input = Some(SdlcInput::Revision { evaluation });
-				self.pipeline.retry(stage)?;
-				Ok(RunControl::Continue)
-			}
-			SdlcInput::Abort => {
-				log::event(E::Failed {
-					stage: Some(stage),
-					error: "aborted by user".into(),
-				});
-
-				Ok(RunControl::Exit(PipelineStatus::Interrupted))
 			}
 		}
 	}
@@ -547,7 +555,6 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 					"Evaluation failed".to_string(),
 				)
 			}
-
 			AttemptOutcome::Progress { execution, .. } => {
 				let decision = match &execution.result {
 					RunResult::Verification(verification) if verification.passed => Decision::Continue,
@@ -572,7 +579,6 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 					details,
 				)
 			}
-
 			AttemptOutcome::NeedsRevision {
 				execution,
 				evaluation,
@@ -596,7 +602,6 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 					),
 				)
 			}
-
 			AttemptOutcome::ExecutionFailed { attempt, error, .. } => {
 				let decision = if attempt.number < attempt.max {
 					Decision::Retry
@@ -651,16 +656,11 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 		attempt: Attempt,
 	) -> Result<AttemptOutcome> {
 		let stage = execution.stage;
-
 		log::event(E::PhaseChanged {
 			stage,
 			phase: Phase::Evaluating,
 		});
-
 		log::event(E::EvaluationStarted { stage });
-
-		tracing::info!("handle_evaluation {:?}", execution);
-
 		match self.evaluate(&execution).await {
 			Ok(evaluation) => {
 				log::event(E::Evaluated {
@@ -682,7 +682,6 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 					})
 				}
 			}
-
 			Err(error) => Ok(AttemptOutcome::EvaluationFailed { execution, error }),
 		}
 	}
@@ -703,39 +702,22 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 			)
 			.await?
 		{
-			Intervention::Revision { evaluation } => {
-				*pending_input = Some(SdlcInput::Revision { evaluation });
-				self.pipeline.retry(stage)?;
+			Intervention::Abort => {
+				log::event(E::Failed {
+					stage: Some(stage),
+					error: "aborted by user".into(),
+				});
 			}
 			Intervention::Human(input) => {
 				*pending_input = Some(SdlcInput::Human(input));
-				self.pipeline.retry(stage)?;
-			}
-			Intervention::Retry => {
 				self.pipeline.retry(stage)?;
 			}
 			Intervention::ProvideContext(context) => {
 				*pending_input = Some(SdlcInput::ProvideContext(context));
 				self.pipeline.retry(stage)?;
 			}
-			Intervention::Reviewed => {
-				let next = stage
-					.next()
-					.ok_or_else(|| anyhow!("Stage {stage:?} has no next stage"))?;
-				self.transition(next)?;
-				log::event(E::StageTransitioned {
-					from: stage,
-					to: next,
-				});
-			}
-			Intervention::Revise => {
+			Intervention::Retry => {
 				self.pipeline.retry(stage)?;
-			}
-			Intervention::Abort => {
-				log::event(E::Failed {
-					stage: Some(stage),
-					error: "aborted by user".into(),
-				});
 			}
 			Intervention::Reviewed => {
 				let next = stage
@@ -750,286 +732,25 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 			Intervention::Revise => {
 				self.pipeline.retry(stage)?;
 			}
-			Intervention::Abort => {
-				log::event(E::Failed {
-					stage: Some(stage),
-					error: "aborted by user".into(),
-				});
+			Intervention::Revision { evaluation } => {
+				*pending_input = Some(SdlcInput::Revision { evaluation });
+				self.pipeline.retry(stage)?;
 			}
 		}
 		Ok(())
 	}
-	async fn handle_failure_execution(
-		&mut self,
-		stage: Stage,
-		attempt: Attempt,
-		error: anyhow::Error,
-		input_rx: &mut tokio::sync::mpsc::UnboundedReceiver<SdlcInput>,
-		pending_input: &mut Option<SdlcInput>,
-	) -> Result<RunControl> {
-		log::event(E::ExecutionFailed {
-			stage,
-			attempt,
-			error: error.to_string(),
-		});
-		if attempt.number < MAX_STAGE_ATTEMPTS {
-			log::event(E::StageRunRetry {
-				stage,
-				number: attempt.number + 1,
-			});
-			log::event(E::PhaseChanged {
-				stage,
-				phase: Phase::Retrying,
-			});
-			self.pipeline.retry(stage)?;
-			return Ok(RunControl::Continue);
-		}
-		log::event(E::PhaseChanged {
-			stage,
-			phase: Phase::AwaitingHuman,
-		});
-		match self
-			.wait_for_intervention(stage, attempt, String::from("Execution Failure"), input_rx)
-			.await?
-		{
-			Intervention::Revision { evaluation } => {
-				*pending_input = Some(SdlcInput::Revision { evaluation });
-				self.pipeline.retry(stage)?;
-
-				Ok(RunControl::Continue)
-			}
-			Intervention::Human(input) => {
-				*pending_input = Some(SdlcInput::Human(input.as_str().to_owned()));
-				self.pipeline.retry(stage)?;
-
-				Ok(RunControl::Continue)
-			}
-
-			Intervention::Retry => {
-				self.pipeline.retry(stage)?;
-
-				Ok(RunControl::Continue)
-			}
-
-			Intervention::ProvideContext(context) => {
-				let _ = context;
-
-				self.pipeline.retry(stage)?;
-
-				Ok(RunControl::Continue)
-			}
-
-			Intervention::Reviewed => {
-				self.pipeline.retry(stage)?;
-
-				Ok(RunControl::Continue)
-			}
-
-			Intervention::Abort => {
-				log::event(E::Failed {
-					stage: Some(stage),
-					error: error.to_string(),
-				});
-
-				Ok(RunControl::Exit(PipelineStatus::Interrupted))
-			}
-			Intervention::Revise => {
-				self.pipeline.retry(stage)?;
-
-				Ok(RunControl::Continue)
-			}
-		}
-	}
-	async fn handle_failure_evaluation(
-		&mut self,
-		stage: Stage,
-		attempt: Attempt,
-		error: anyhow::Error,
-		input_rx: &mut tokio::sync::mpsc::UnboundedReceiver<SdlcInput>,
-		pending_input: &mut Option<SdlcInput>,
-	) -> Result<RunControl> {
-		log::event(E::EvaluationFailed {
-			stage,
-			error: error.to_string(),
-		});
-		if attempt.number < MAX_STAGE_ATTEMPTS {
-			log::event(E::StageRunRetry {
-				stage,
-				number: attempt.number + 1,
-			});
-
-			log::event(E::PhaseChanged {
-				stage,
-				phase: Phase::Retrying,
-			});
-
-			self.pipeline.retry(stage)?;
-			return Ok(RunControl::Continue);
-		}
-		log::event(E::PhaseChanged {
-			stage,
-			phase: Phase::AwaitingHuman,
-		});
-		match self
-			.wait_for_intervention(stage, attempt, String::from("Evaluation Failure"), input_rx)
-			.await?
-		{
-			Intervention::Human(input) => {
-				*pending_input = Some(SdlcInput::Human(input.to_string()));
-				self.pipeline.retry(stage)?;
-				Ok(RunControl::Continue)
-			}
-			Intervention::Retry => {
-				self.pipeline.retry(stage)?;
-				Ok(RunControl::Continue)
-			}
-			Intervention::ProvideContext(context) => {
-				// If ProvideContext eventually becomes stage input,
-				// this is where it should be stored.
-				let _ = context;
-				self.pipeline.retry(stage)?;
-				Ok(RunControl::Continue)
-			}
-			Intervention::Reviewed => {
-				self.pipeline.retry(stage)?;
-				Ok(RunControl::Continue)
-			}
-			Intervention::Abort => {
-				log::event(E::PhaseChanged {
-					stage,
-					phase: Phase::Failed,
-				});
-
-				self
-					.runtime
-					.persist_progress("Pipeline interrupted: aborted by user")?;
-
-				Ok(RunControl::Exit(PipelineStatus::Interrupted))
-			}
-			Intervention::Revise => {
-				self.pipeline.retry(stage)?;
-				Ok(RunControl::Continue)
-			}
-			Intervention::Revision { evaluation } => {
-				*pending_input = Some(SdlcInput::Revision { evaluation });
-				self.pipeline.retry(stage)?;
-				Ok(RunControl::Continue)
-			}
-		}
-	}
-	async fn handle_failure_of_quality(
-		&mut self,
-		stage: Stage,
-		attempt: Attempt,
-		input_rx: &mut tokio::sync::mpsc::UnboundedReceiver<SdlcInput>,
-		pending_input: &mut Option<SdlcInput>,
-	) -> Result<RunControl> {
-		if attempt.number < MAX_STAGE_ATTEMPTS {
-			log::event(E::StageRunRetry {
-				stage,
-				number: attempt.number + 1,
-			});
-
-			log::event(E::PhaseChanged {
-				stage,
-				phase: Phase::Retrying,
-			});
-
-			self.pipeline.retry(stage)?;
-
-			return Ok(RunControl::Continue);
-		}
-		log::event(E::PhaseChanged {
-			stage,
-			phase: Phase::AwaitingHuman,
-		});
-		match self
-			.wait_for_intervention(
-				stage,
-				attempt,
-				String::from("Quality Error (Needs Revision)"),
-				input_rx,
-			)
-			.await?
-		{
-			Intervention::Revision { evaluation } => {
-				*pending_input = Some(SdlcInput::Revision { evaluation });
-
-				self.pipeline.retry(stage)?;
-
-				Ok(RunControl::Continue)
-			}
-			Intervention::Human(input) => {
-				*pending_input = Some(SdlcInput::Human(input.to_string()));
-				self.pipeline.retry(stage)?;
-
-				Ok(RunControl::Continue)
-			}
-
-			Intervention::Retry => {
-				self.pipeline.retry(stage)?;
-
-				Ok(RunControl::Continue)
-			}
-
-			Intervention::ProvideContext(context) => {
-				let _ = context;
-
-				self.pipeline.retry(stage)?;
-
-				Ok(RunControl::Continue)
-			}
-
-			Intervention::Reviewed => {
-				// "Reviewed" means the human explicitly accepts
-				// the current artifact despite JEV not passing it.
-				let next = stage
-					.next()
-					.ok_or_else(|| anyhow!("Stage {stage:?} has no next stage"))?;
-
-				self.transition(next)?;
-
-				log::event(E::StageTransitioned {
-					from: stage,
-					to: next,
-				});
-
-				Ok(RunControl::Continue)
-			}
-			Intervention::Abort => {
-				log::event(E::Failed {
-					stage: Some(stage),
-					error: "aborted by user: quality requirements not met".into(),
-				});
-
-				Ok(RunControl::Exit(PipelineStatus::NeedsRevision))
-			}
-			Intervention::Revise => {
-				self.pipeline.retry(stage)?;
-
-				Ok(RunControl::Continue)
-			}
-		}
-	}
-
 	async fn on_intent(&mut self, input: StageInput) -> Result<RunResult> {
 		let (session_dir) = self.stage_dir();
 		let goal = self.session().prompt.clone();
-
 		if self.pipeline.stage != Stage::Intent {
 			return Err(anyhow!(
 				"cannot execute Intent stage while pipeline is at {:?}",
 				self.pipeline.stage
 			));
 		}
-
 		let prompt = p::gen_intent(&goal)?;
-		tracing::info!(prompt_len = prompt.len(), "Intent: prompt generated");
-
 		std::fs::write(sdlc_log_file("prompt.intent.md"), &prompt)
 			.context("Intent: writing prompt debug file")?;
-		tracing::info!("Intent: prompt debug file written");
-
 		let generated = self
 			.runtime
 			.system
@@ -1037,26 +758,16 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 			.generate(&prompt)
 			.await
 			.context("Intent: generating artifact")?;
-		tracing::info!(
-			generated_len = generated.len(),
-			"Intent: generation returned"
-		);
-
 		if generated.trim().is_empty() {
 			return Err(anyhow!("generated Intent artifact is empty"));
 		}
-
 		self
 			.write(&generated)
 			.context("Intent: writing generated artifact")?;
-		tracing::info!("Intent: artifact written");
-
 		self
 			.runtime
 			.persist_progress("Intent stage completed")
 			.context("Intent: persisting progress")?;
-		tracing::info!("Intent: progress persisted");
-
 		Ok(RunResult::Intent)
 	}
 	async fn on_spec(&mut self, input: StageInput) -> Result<RunResult> {
@@ -1182,343 +893,11 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 
 	// SDLC_FORCE_CONTINUE=1 SDLC_PLAIN=1 cargo run --bin sdlc --features sdlc
 	// SDLC_RESUME=1 SDLC_PLAIN=1 cargo run --bin sdlc --features sdlc
-	async fn old_on_build(&mut self, _input: StageInput) -> Result<RunResult> {
-		log::event(E::BuildBegin);
-		let (session_dir, intent, spec, plan) = self.build_prepare().await?;
-		let workspace = self.runtime.session.workspace_owned();
-		let workspace_before = WSSnapshot::capture(&workspace)?;
-		let git_status = workspace_before.git_status.trim();
-		let mut values = Vec::new();
-		if !git_status.is_empty() {
-			for line in git_status.lines() {
-				values.push(("changed", line.to_string()));
-			}
-		}
-
-		section_info!(
-			"workspace",
-			metrics: [
-				"files" => self.runtime.system.runtime.workspace.files.len(),
-				"git" => if git_status.is_empty() { "clean" } else { "dirty" },
-			],
-			"" => values.iter()
-				.map(|(_, value)| value.as_str())
-				.collect::<Vec<_>>()
-				.join("\n"),
-		);
-
-		// Phase 1: Orient.
-		let orient_report = self
-			.build_assess(&session_dir, &intent, &spec, &plan)
-			.await?;
-
-		// Phase 2: Generate.
-		let execute_report = self
-			.build_execute(
-				&session_dir,
-				&workspace,
-				&workspace_before,
-				&intent,
-				&spec,
-				&plan,
-				&orient_report,
-			)
-			.await?;
-
-		// Phase 3: Verify.
-		let _verify_report = self
-			.build_verify(
-				&session_dir,
-				&workspace,
-				&workspace_before,
-				&intent,
-				&spec,
-				&plan,
-				&orient_report,
-				&execute_report,
-			)
-			.await?;
-
-		// Capture final workspace state after all three phases.
-		section!("BUILD SNAPSHOT START");
-
-		let workspace_after =
-			WSSnapshot::capture(&workspace).context("capturing workspace after Build")?;
-		let changes = workspace_before.diff(&workspace_after);
-
-		section!(&format!(
-			"BUILD SNAPSHOT COMPLETE: files_changed={}",
-			changes.file_count()
-		));
-
-		self.write(&changes.to_markdown("Build completed"))?;
-
-		self.runtime.persist_progress(&format!(
-			"Build phases completed; {} file(s) changed",
-			changes.file_count()
-		))?;
-
-		section!("BUILD STAGE COMPLETE");
-
-		Ok(RunResult::Build)
-	}
-	async fn build_prepare(&mut self) -> Result<(PathBuf, String, String, String)> {
-		let (session_dir) = self.stage_dir();
-		if self.pipeline.stage != Stage::Build {
-			return Err(anyhow!(
-				"cannot execute Build stage while pipeline is at {:?}",
-				self.pipeline.stage
-			));
-		}
-		self.runtime.persist_progress("Build started")?;
-		// Load and validate the approved SDLC artifacts once.
-		let intent_path = session_dir.join("intent.md");
-		let spec_path = session_dir.join("spec.md");
-		let plan_path = session_dir.join("plan.md");
-
-		let intent = tokio::fs::read_to_string(&intent_path)
-			.await
-			.context("reading intent.md")?;
-		let spec = tokio::fs::read_to_string(&spec_path)
-			.await
-			.context("reading spec.md")?;
-		let plan = tokio::fs::read_to_string(&plan_path)
-			.await
-			.context("reading plan.md")?;
-
-		if intent.trim().is_empty() {
-			return Err(anyhow::anyhow!("Intent artifact is empty"));
-		}
-		if spec.trim().is_empty() {
-			return Err(anyhow::anyhow!("Spec artifact is empty"));
-		}
-		if plan.trim().is_empty() {
-			return Err(anyhow::anyhow!("Plan artifact is empty"));
-		}
-
-		self.runtime.system.add_file(intent_path);
-		self.runtime.system.add_file(spec_path);
-		self.runtime.system.add_file(plan_path);
-		Ok((session_dir, intent, spec, plan))
-	}
-	async fn build_assess(
-		&mut self,
-		session_dir: &std::path::Path,
-		intent: &str,
-		spec: &str,
-		plan: &str,
-	) -> Result<String> {
-		log::event(E::BuildAssess);
-		let orient_task = AgentTask::new(format!(
-			"{PROMPT_BUILD_ORIENT}\n\n\
-		 # Supplied SDLC Artifacts\n\n\
-		 The following sections contain the artifact contents already loaded \
-		 by the orchestrator. Analyze these contents directly; do not reread \
-		 the corresponding files from disk.\n\n\
-		 ## Intent (intent.md)\n\n{intent}\n\n\
-		 ## Specification (spec.md)\n\n{spec}\n\n\
-		 ## Plan (plan.md)\n\n{plan}"
-		));
-
-		let phase_started = std::time::Instant::now();
-		section!("BUILD PHASE START: Orient");
-
-		let result = match self.runtime.system.runtime.run_agent(orient_task).await {
-			Ok(result) => Self::ensure_agent_completed(result, "Orient")?,
-			Err(error) => {
-				section_info!(
-					"BUILD PHASE FAILED",
-					metrics: [
-						"phase" => "Orient",
-						"elapsed" => format!("{:?}", phase_started.elapsed()),
-					],
-					"error" => format!("{error:#}"),
-				);
-				return Err(error).context("Build Orient phase failed");
-			}
-		};
-
-		section!(&format!(
-			"BUILD PHASE COMPLETE: Orient elapsed={:?}",
-			phase_started.elapsed()
-		));
-
-		let report = format!("{result:#?}");
-
-		tokio::fs::write(session_dir.join("build-orient.md"), &report)
-			.await
-			.context("writing Build Orient report")?;
-		Ok(report)
-	}
-	async fn build_execute(
-		&mut self,
-		session_dir: &std::path::Path,
-		workspace: &std::path::Path,
-		workspace_before: &WSSnapshot,
-		intent: &str,
-		spec: &str,
-		plan: &str,
-		orient_report: &str,
-	) -> Result<String> {
-		log::event(E::BuildExecute);
-		let expected_outputs = p::expected_outputs_from_plan(plan)?;
-
-		let execute_task = AgentTask::new(format!(
-			"{PROMPT_BUILD_EXECUTE}\n\n\
-		 ## Intent\n\n{intent}\n\n\
-		 ## Specification\n\n{spec}\n\n\
-		 ## Plan\n\n{plan}\n\n\
-		 ## Orientation Report\n\n{orient_report}"
-		))
-		.with_expected_outputs(expected_outputs)
-		.with_recovery_prompt(PROMPT_PHASE_RECOVER);
-
-		let phase_started = std::time::Instant::now();
-		section!("BUILD PHASE START: Generate");
-
-		let result = match self.runtime.system.runtime.run_agent(execute_task).await {
-			Ok(result) => Self::ensure_agent_completed(result, "Generate")?,
-			Err(error) => {
-				section_info!(
-					"BUILD PHASE FAILED",
-					metrics: [
-						"phase" => "Generate",
-						"elapsed" => format!("{:?}", phase_started.elapsed()),
-					],
-					"error" => format!("{error:#}"),
-				);
-
-				// Preserve partial work even when generation fails.
-				match WSSnapshot::capture(workspace) {
-					Ok(snapshot) => {
-						let changes = workspace_before.diff(&snapshot);
-						section_info!(
-							"BUILD PARTIAL WORK",
-							metrics: [
-								"phase" => "Generate",
-								"files changed" => changes.file_count(),
-							],
-						);
-
-						let _ = self.write(&changes.to_markdown("Build failed during Generate"));
-					}
-					Err(snapshot_error) => {
-						section_info!(
-							"BUILD SNAPSHOT FAILED",
-							metrics: [
-								"phase" => "Generate",
-							],
-							"error" => format!("{snapshot_error:#}"),
-						);
-					}
-				}
-
-				return Err(error).context("Build Generate phase failed");
-			}
-		};
-
-		section!(&format!(
-			"BUILD PHASE COMPLETE: Generate elapsed={:?}",
-			phase_started.elapsed()
-		));
-
-		let report = format!("{result:#?}");
-
-		tokio::fs::write(session_dir.join("build-execute.md"), &report)
-			.await
-			.context("writing Build Generate report")?;
-
-		Ok(report)
-	}
-	async fn build_verify(
-		&mut self,
-		session_dir: &std::path::Path,
-		workspace: &std::path::Path,
-		workspace_before: &WSSnapshot,
-		intent: &str,
-		spec: &str,
-		plan: &str,
-		orient_report: &str,
-		execute_report: &str,
-	) -> Result<String> {
-		log::event(E::BuildVerify);
-		let verify_task = AgentTask::new(format!(
-			"{PROMPT_BUILD_VERIFY}\n\n\
-		 ## Intent\n\n{intent}\n\n\
-		 ## Specification\n\n{spec}\n\n\
-		 ## Plan\n\n{plan}\n\n\
-		 ## Orientation Report\n\n{orient_report}\n\n\
-		 ## Implementation Report\n\n{execute_report}"
-		));
-
-		let phase_started = std::time::Instant::now();
-		section!("BUILD PHASE START: Verify");
-
-		let result = match self.runtime.system.runtime.run_agent(verify_task).await {
-			Ok(result) => Self::ensure_agent_completed(result, "Verify")?,
-			Err(error) => {
-				section_info!(
-					"BUILD PHASE FAILED",
-					metrics: [
-						"phase" => "Verify",
-						"elapsed" => format!("{:?}", phase_started.elapsed()),
-					],
-					"error" => format!("{error:#}"),
-				);
-
-				// Generation may have modified files before verification failed.
-				match WSSnapshot::capture(workspace) {
-					Ok(snapshot) => {
-						let changes = workspace_before.diff(&snapshot);
-
-						section_info!(
-							"BUILD PARTIAL WORK",
-							metrics: [
-								"phase" => "Verify",
-								"files changed" => changes.file_count(),
-							],
-						);
-
-						let _ = self.write(&changes.to_markdown("Build failed during Verify"));
-					}
-					Err(snapshot_error) => {
-						section_info!(
-							"BUILD SNAPSHOT FAILED",
-							metrics: [
-								"phase" => "Verify",
-							],
-							"error" => format!("{snapshot_error:#}"),
-						);
-					}
-				}
-
-				return Err(error).context("Build Verify phase failed");
-			}
-		};
-
-		section!(&format!(
-			"BUILD PHASE COMPLETE: Verify elapsed={:?}",
-			phase_started.elapsed()
-		));
-
-		let report = format!("{result:#?}");
-
-		tokio::fs::write(session_dir.join("build-verify.md"), &report)
-			.await
-			.context("writing Build Verify report")?;
-
-		Ok(report)
-	}
-
-	async fn on_build(&mut self, input: StageInput) -> Result<RunResult> {
-		log::event(E::BuildBegin);
-		self.on_build_manifest(input).await
-	}
-
 	// Alternate Build implementation.
 	// Keeps the existing on_build() path unchanged.
-	async fn on_build_manifest(&mut self, _input: StageInput) -> Result<RunResult> {
-		let (session_dir, intent, spec, plan) = self.build_prepare().await?;
+	async fn on_build(&mut self, input: StageInput) -> Result<RunResult> {
+		log::event(E::BuildBegin);
+		let (session_dir, intent, spec, plan) = self.build_phase_prepare().await?;
 		let workspace = self.runtime.session.workspace_owned();
 		let workspace_before =
 			WSSnapshot::capture(&workspace).context("capturing workspace before manifest Build")?;
@@ -1533,37 +912,18 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 			],
 			"" => changed_files.join("\n"),
 		);
-
-		// Phase 1: Orient -> structured manifest.
-		section!("MANIFEST BUILD: ASSESS START");
-
 		let manifest = self
-			.build_manifest_assess(&session_dir, &intent, &spec, &plan)
+			.build_phase_assess(&session_dir, &intent, &spec, &plan)
 			.await?;
-
-		section!("MANIFEST BUILD: EXPECTED FILE OPERATIONS");
-
 		if manifest.files.is_empty() {
 			return Err(anyhow!(
 				"Build assessment returned an empty manifest; refusing to execute"
 			));
 		}
-
-		// for file in &manifest.files {
-		// section_info!(
-		// "expected file operation",
-		// metrics: [
-		// "path" => file.path.display(),
-		// "operation" => format!("{:?}", file.operation),
-		// ],
-		// "reason" => &file.reason,
-		// );
-		// }
 		println!("{}", fmt_manifest(&manifest));
 		std::io::stdout().flush()?;
-		// Phase 2: Act -> apply manifest operations.
 		let execution = self
-			.build_manifest_execute(
+			.build_phase_execute(
 				&session_dir,
 				&workspace,
 				&workspace_before,
@@ -1576,7 +936,7 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 
 		// Phase 3: Verify -> inspect actual resulting files.
 		let verification = self
-			.build_manifest_verify(
+			.build_phase_attest(
 				&session_dir,
 				&workspace,
 				&workspace_before,
@@ -1587,7 +947,6 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 				&execution,
 			)
 			.await?;
-
 		// Always capture and persist the final diff, including when the model
 		// returns a valid verification result with passed=false.
 		section!("MANIFEST BUILD SNAPSHOT START");
@@ -1595,20 +954,16 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 		let workspace_after =
 			WSSnapshot::capture(&workspace).context("capturing workspace after manifest Build")?;
 		let changes = workspace_before.diff(&workspace_after);
-
 		section!(&format!(
 			"MANIFEST BUILD SNAPSHOT COMPLETE: files_changed={}",
 			changes.file_count()
 		));
-
 		let status = if verification.passed {
 			"Manifest Build completed"
 		} else {
 			"Manifest Build verification failed"
 		};
-
 		self.write(&changes.to_markdown(status))?;
-
 		self.runtime.persist_progress(&format!(
 			"Manifest Build {}; {} file(s) changed",
 			if verification.passed {
@@ -1631,9 +986,10 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 
 		Ok(RunResult::Build)
 	}
-	async fn build_manifest_assess(
+
+	async fn build_phase_assess(
 		&mut self,
-		session_dir: &Path,
+		log_dir: &Path,
 		intent: &str,
 		spec: &str,
 		plan: &str,
@@ -1658,7 +1014,7 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 			}
 		};
 		let report = serde_json::to_string_pretty(&manifest).context("serializing Build manifest")?;
-		tokio::fs::write(session_dir.join("build-manifest-assess.json"), &report)
+		tokio::fs::write(log_dir.join("build-manifest-assess.json"), &report)
 			.await
 			.context("writing manifest assessment report")?;
 		section!(&format!(
@@ -1667,86 +1023,9 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 		));
 		Ok(manifest)
 	}
-	async fn build_manifest_execute(
+	async fn build_phase_attest(
 		&mut self,
-		session_dir: &std::path::Path,
-		workspace: &std::path::Path,
-		workspace_before: &WSSnapshot,
-		intent: &str,
-		spec: &str,
-		plan: &str,
-		manifest: &BuildManifest,
-	) -> Result<BuildExecutionReport> {
-		log::event(E::BuildExecute);
-
-		let phase_started = std::time::Instant::now();
-		section!("MANIFEST BUILD PHASE START: Act");
-
-		let execution = match self
-			.runtime
-			.system
-			.runtime
-			.execute(manifest, intent, spec, plan)
-			.await
-		{
-			Ok(execution) => execution,
-			Err(error) => {
-				section_info!(
-					"MANIFEST BUILD PHASE FAILED",
-					metrics: [
-						"phase" => "Act",
-						"elapsed" => format!("{:?}", phase_started.elapsed()),
-					],
-					"error" => format!("{error:#}"),
-				);
-
-				// Preserve the workspace diff if execution partially changed files.
-				match WSSnapshot::capture(workspace) {
-					Ok(snapshot) => {
-						let changes = workspace_before.diff(&snapshot);
-
-						section_info!(
-							"MANIFEST BUILD PARTIAL WORK",
-							metrics: [
-								"phase" => "Act",
-								"files changed" => changes.file_count(),
-							],
-						);
-
-						let _ = self.write(&changes.to_markdown("Manifest Build failed during Act"));
-					}
-					Err(snapshot_error) => {
-						section_info!(
-							"MANIFEST BUILD SNAPSHOT FAILED",
-							metrics: [
-								"phase" => "Act",
-							],
-							"error" => format!("{snapshot_error:#}"),
-						);
-					}
-				}
-
-				return Err(error).context("Manifest Build Act phase failed");
-			}
-		};
-
-		let report =
-			serde_json::to_string_pretty(&execution).context("serializing Build execution report")?;
-
-		tokio::fs::write(session_dir.join("build-manifest-execute.json"), &report)
-			.await
-			.context("writing manifest execution report")?;
-
-		section!(&format!(
-			"MANIFEST BUILD PHASE COMPLETE: Act elapsed={:?}",
-			phase_started.elapsed()
-		));
-
-		Ok(execution)
-	}
-	async fn build_manifest_verify(
-		&mut self,
-		session_dir: &std::path::Path,
+		log_dir: &std::path::Path,
 		workspace: &std::path::Path,
 		workspace_before: &WSSnapshot,
 		intent: &str,
@@ -1811,7 +1090,7 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 		let report = serde_json::to_string_pretty(&verification)
 			.context("serializing Build verification report")?;
 
-		tokio::fs::write(session_dir.join("build-manifest-verify.json"), &report)
+		tokio::fs::write(log_dir.join("build-manifest-verify.json"), &report)
 			.await
 			.context("writing manifest verification report")?;
 
@@ -1831,6 +1110,122 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 		));
 
 		Ok(verification)
+	}
+	async fn build_phase_execute(
+		&mut self,
+		log_dir: &std::path::Path,
+		workspace: &std::path::Path,
+		workspace_before: &WSSnapshot,
+		intent: &str,
+		spec: &str,
+		plan: &str,
+		manifest: &BuildManifest,
+	) -> Result<BuildExecutionReport> {
+		log::event(E::BuildExecute);
+
+		let phase_started = std::time::Instant::now();
+		section!("MANIFEST BUILD PHASE START: Act");
+
+		let execution = match self
+			.runtime
+			.system
+			.runtime
+			.execute(manifest, intent, spec, plan)
+			.await
+		{
+			Ok(execution) => execution,
+			Err(error) => {
+				section_info!(
+					"MANIFEST BUILD PHASE FAILED",
+					metrics: [
+						"phase" => "Act",
+						"elapsed" => format!("{:?}", phase_started.elapsed()),
+					],
+					"error" => format!("{error:#}"),
+				);
+
+				// Preserve the workspace diff if execution partially changed files.
+				match WSSnapshot::capture(workspace) {
+					Ok(snapshot) => {
+						let changes = workspace_before.diff(&snapshot);
+
+						section_info!(
+							"MANIFEST BUILD PARTIAL WORK",
+							metrics: [
+								"phase" => "Act",
+								"files changed" => changes.file_count(),
+							],
+						);
+
+						let _ = self.write(&changes.to_markdown("Manifest Build failed during Act"));
+					}
+					Err(snapshot_error) => {
+						section_info!(
+							"MANIFEST BUILD SNAPSHOT FAILED",
+							metrics: [
+								"phase" => "Act",
+							],
+							"error" => format!("{snapshot_error:#}"),
+						);
+					}
+				}
+
+				return Err(error).context("Manifest Build Act phase failed");
+			}
+		};
+
+		let report =
+			serde_json::to_string_pretty(&execution).context("serializing Build execution report")?;
+
+		tokio::fs::write(log_dir.join("build-manifest-execute.json"), &report)
+			.await
+			.context("writing manifest execution report")?;
+
+		section!(&format!(
+			"MANIFEST BUILD PHASE COMPLETE: Act elapsed={:?}",
+			phase_started.elapsed()
+		));
+
+		Ok(execution)
+	}
+	async fn build_phase_prepare(&mut self) -> Result<(PathBuf, String, String, String)> {
+		let (log_dir) = self.stage_dir();
+		if self.pipeline.stage != Stage::Build {
+			return Err(anyhow!(
+				"cannot execute Build stage while pipeline is at {:?}",
+				self.pipeline.stage
+			));
+		}
+		self.runtime.persist_progress("Build started")?;
+		// Load and validate the approved SDLC artifacts once.
+		let intent_path = log_dir.join("intent.md");
+		let spec_path = log_dir.join("spec.md");
+		let plan_path = log_dir.join("plan.md");
+
+		let intent = tokio::fs::read_to_string(&intent_path)
+			.await
+			.context("reading intent.md")?;
+		let spec = tokio::fs::read_to_string(&spec_path)
+			.await
+			.context("reading spec.md")?;
+		let plan = tokio::fs::read_to_string(&plan_path)
+			.await
+			.context("reading plan.md")?;
+
+		if intent.trim().is_empty() {
+			return Err(anyhow::anyhow!("Intent artifact is empty"));
+		}
+		if spec.trim().is_empty() {
+			return Err(anyhow::anyhow!("Spec artifact is empty"));
+		}
+		if plan.trim().is_empty() {
+			return Err(anyhow::anyhow!("Plan artifact is empty"));
+		}
+
+		self.runtime.system.add_file(intent_path);
+		self.runtime.system.add_file(spec_path);
+		self.runtime.system.add_file(plan_path);
+		Ok((log_dir, intent, spec, plan))
 	}
 
 	async fn on_qa(&mut self, input: StageInput) -> Result<RunResult> {
@@ -1967,32 +1362,16 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 				"attempt" => attempt,
 				],
 			);
-
-			// 1. Execute the current stage.
-			// tracing::info!(?stage, ?attempt, ">>> execute ENTER");
-
 			let outcome = self
 				.execute(stage, attempt, &mut pending_input)
 				.await
 				.with_context(|| format!("run_stage({stage:?})"))?;
-
-			// tracing::info!(?stage, "<<< execute EXIT");
-			// 2. Persist the execution outcome and evaluation result.
 			self.runtime.persist_outcome(&outcome)?;
-			// tracing::info!("persist_outcome");
-
-			// 3. Decide what should happen next.
 			let decision = self.handle_outcome(&outcome).await?;
 			tracing::info!("handle_outcome");
-
-			// 4. Apply the decision.
-			// apply() transitions to the next stage.
 			let control = self
 				.apply(outcome, decision, input_rx, &mut pending_input)
 				.await?;
-
-			// tracing::info!("apply");
-
 			match control {
 				RunControl::Continue => {
 					// tracing::info!("continue");
@@ -2025,7 +1404,7 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 		&mut self,
 		_input_rx: &mut UnboundedReceiver<SdlcInput>,
 	) -> Result<()> {
-		self.runtime.emit(E::RunBegin);
+		log::event(E::RunBegin);
 		for (index, step) in Step::ALL.iter().enumerate() {
 			if *step == Step::Complete {
 				break;
@@ -2034,31 +1413,31 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 				continue;
 			};
 			let attempt = self.next_attempt(stage)?;
-			self.runtime.emit(E::StageStarted { stage, attempt });
-			self.runtime.emit(E::Activity {
+			log::event(E::StageStarted { stage, attempt });
+			log::event(E::Activity {
 				stage,
 				attempt,
 				message: format!("Dry Run · step {}/{}", index + 1, Step::ALL.len()),
 			});
 
 			self.pipeline.phase = Phase::Executing;
-			self.runtime.emit(E::PhaseChanged {
+			log::event(E::PhaseChanged {
 				stage,
 				phase: self.pipeline.phase,
 			});
 
 			sleep(DEMO_EXECUTION_TIME).await;
-			self.runtime.emit(E::ExecutionComplete { stage });
+			log::event(E::ExecutionComplete { stage });
 
 			self.pipeline.phase = Phase::Evaluating;
-			self.runtime.emit(E::PhaseChanged {
+			log::event(E::PhaseChanged {
 				stage,
 				phase: self.pipeline.phase,
 			});
-			self.runtime.emit(E::EvaluationStarted { stage });
+			log::event(E::EvaluationStarted { stage });
 
 			sleep(DEMO_EVALUATION_TIME).await;
-			self.runtime.emit(E::Evaluated {
+			log::event(E::Evaluated {
 				stage,
 				score: 0.91,
 				confidence: 0.94,
@@ -2072,13 +1451,13 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 			self.pipeline.transition(next)?;
 			log_step_transition(stage, next)?;
 
-			self.runtime.emit(E::StageTransitioned {
+			log::event(E::StageTransitioned {
 				from: stage,
 				to: next,
 			});
 		}
 
-		self.runtime.emit(E::Completed);
+		log::event(E::Completed);
 		sleep(DEMO_COMPLETE_DELAY).await;
 
 		Ok(())
@@ -2089,33 +1468,12 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 			.await
 			.context("_Runner::run_stage")
 	}
-
-	/// Run a specific stage, respecting its prerequisites.
-	/// Run a stage while explicitly allowing existing upstream artifacts.
 	pub async fn run_stage_with(&mut self, stage: Stage, options: RunOptions) -> Result<Outcome> {
 		todo!("run_stage_with")
 	}
-
-	/// Retry the selected stage using the existing retry policy.
 	pub async fn retry_stage(&mut self, stage: Stage) -> Result<Outcome> {
 		todo!("retry_stage")
 	}
-
-	// /// Convenience API for executing one attempt.
-	// pub async fn execute_attempt(&mut self, stage: Stage) -> Result<AttemptOutcome> {
-	// // pub async fn execute_attempt(&mut self, stage: Stage) -> Result<AttemptOutcome> {
-	// // 1. Prepare the stage.
-	// // 2. Increment/create the attempt.
-	// // 3. Execute the stage.
-	// // 4. Evaluate the execution.
-	// // 5. Return the attempt outcome.
-	// let mut pending_input = None;
-	//
-	// self
-	// .execute_attempt_with_input(stage, &mut pending_input)
-	// .await
-	// }
-
 	pub async fn resume_from(
 		&mut self,
 		stage: Stage,
@@ -2125,7 +1483,6 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 		self.pipeline.stage = stage;
 		self.pipeline.phase = Phase::Executing;
 		self.pipeline.stage_attempt = 1;
-
 		self.run(input_rx).await.context("_Runner::run")
 	}
 }
@@ -2147,26 +1504,11 @@ impl<C: Ctx> _Runtime<C> {
 		ctx.session_save(&session)?;
 		Ok(session)
 	}
-	fn emit(&self, event: E) {
-		log(&event);
-		// let _ = self.event_tx.send(event.clone());
-		// let path = std::path::Path::new(SDLC_LOG_DIR).join(SDLC_LOG_FILE_NAME);
-		// if let Ok(mut file) = std::fs::OpenOptions::new()
-		// 	.create(true)
-		// 	.append(true)
-		// 	.open(path)
-		// {
-		// 	let _ = serde_json::to_writer(&mut file, &event);
-		// 	let _ = writeln!(file);
-		// }
-	}
-
 	fn init_session(kontex: &Kontex, _title: &str) -> anyhow::Result<PathBuf> {
 		let dir = kontex.path(FW::Session)?;
 		FS::ensure_dir(&dir)?;
 		Ok(dir)
 	}
-
 	fn init_templates(kontex: &Kontex, dir: &Path) -> anyhow::Result<()> {
 		let template_dir = kontex.path(FW::AiTemplates)?;
 		for file in [
@@ -2291,15 +1633,12 @@ impl<C: Ctx> _Runtime<C> {
 		let mut session = ctx
 			.session_load::<AiSession>()?
 			.ok_or_else(|| anyhow::anyhow!("No saved SDLC session is available to resume"))?;
-
 		if session.workspace == session.dir || !session.workspace.is_dir() {
 			session.workspace = session.cwd.clone();
 			ctx.session_save(&session)?;
 		}
-
 		Ok(session)
 	}
-
 	pub fn view(&self, pipeline: &Pipeline) -> SSPipelineRuntime {
 		SSPipelineRuntime {
 			activity: self.activity.clone(),
@@ -2374,7 +1713,6 @@ impl<C: Ctx> _Runtime<C> {
 			phase: Phase::Starting,
 			stage_attempt: 1,
 		};
-
 		let runtime = Self::new(
 			ctx,
 			qa,
@@ -2384,7 +1722,6 @@ impl<C: Ctx> _Runtime<C> {
 			native_runtime,
 			event_bus,
 		);
-
 		Ok((runtime, pipeline))
 	}
 	pub async fn run(
@@ -2392,26 +1729,21 @@ impl<C: Ctx> _Runtime<C> {
 		pipeline: &mut Pipeline,
 		input_rx: &mut UnboundedReceiver<SdlcInput>,
 	) -> Result<PipelineOutcome> {
-		tracing::info!("_Runtime<C>");
 		let mut runner = _Runner {
 			runtime: self,
 			pipeline,
 		};
-
 		runner.run(input_rx).await.context("_Runner::run")
 	}
 	pub async fn run_checks(&self, stage: Stage) -> Result<Vec<CheckResult>> {
 		if !matches!(stage, Stage::Build | Stage::QA) {
 			return Ok(Vec::new());
 		}
-
 		let plan_path = self.session.dir.join("plan.md");
 		let plan = std::fs::read_to_string(&plan_path)
 			.with_context(|| format!("reading build plan at {}", plan_path.display()))?;
-
 		let expected_outputs = p::expected_outputs_from_plan(&plan)?;
 		let mut results = Vec::with_capacity(expected_outputs.len());
-
 		let workspace = self.session.workspace.canonicalize().with_context(|| {
 			format!(
 				"canonicalizing project workspace {}",

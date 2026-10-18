@@ -236,10 +236,10 @@ impl<R: Runtime> Daemon<R> {
 		let pid = std::process::id();
 		Self::write_pid(pid)?;
 		tracing::info!(pid, "[Daemon] Foreground run");
-		self.runtime.emit(e::Event::daemon(e::Klass::DaemonStarted));
+		log::event(e::Event::daemon(e::Klass::DaemonStarted));
 		self.shutdown_token.cancelled().await;
 		tracing::info!(pid, "[Daemon] Foreground stop");
-		self.runtime.emit(e::Event::daemon(e::Klass::DaemonStopped));
+		log::event(e::Event::daemon(e::Klass::DaemonStopped));
 		Ok(())
 	}
 
@@ -418,7 +418,7 @@ where
 	C: Ctx,
 {
 	pub fn emit(&self, event: e::Event) {
-		self.runtime.emit(event);
+		log::event(event);
 	}
 }
 
