@@ -2,6 +2,7 @@ use anyhow::Context as CtxAnyhow;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use estate::prelude::{sdlc::Context as CtxSdlc, *};
 use std::io::IsTerminal;
+use cli;
 
 // 1. Normal run
 // cargo -q run --bin sdlc --features sdlc
@@ -24,9 +25,9 @@ use std::io::IsTerminal;
 #[tokio::main]
 pub async fn main() -> Result<(), Box<dyn std::error::Error>> {
 	dotenvy::dotenv().ok();
-	let cli = cli::context::parse();
+	let _cli = cli::context::parse();
 	let mut config = LogConfig::load()?;
-	config.apply_cli(&cli)?;
+	config.apply_cli(&_cli)?;
 	logger::init_logging(&config)?;
 
 	// 1. Initialize shared execution infrastructure.
@@ -197,17 +198,13 @@ pub async fn main() -> Result<(), Box<dyn std::error::Error>> {
 			}
 		}
 	};
-
 	result?;
-
 	drop(_guard);
-
 	println!();
 	println!("✓ SDLC complete");
 	println!();
 	println!("Intent → Spec → Plan → Build → Verify → Complete");
 	println!();
-
 	Ok(())
 }
 
@@ -218,11 +215,9 @@ pub async fn run_with_strategy<C: Ctx>(
 	strategy: RunStrategy,
 ) -> Result<RunResults> {
 	let mut runner = _Runner { runtime, pipeline };
-
 	match strategy {
 		RunStrategy::Full => {
 			let outcome = runner.run(input_rx).await.context("_Runner::run")?;
-
 			Ok(RunResults::Pipeline(outcome))
 		}
 		RunStrategy::ResumeFrom(stage) => {
@@ -230,7 +225,6 @@ pub async fn run_with_strategy<C: Ctx>(
 				.resume_from(stage, input_rx)
 				.await
 				.with_context(|| format!("_Runner::resume_from({stage:?})"))?;
-
 			Ok(RunResults::Pipeline(outcome))
 		}
 		RunStrategy::Stage(stage) => {
@@ -238,7 +232,6 @@ pub async fn run_with_strategy<C: Ctx>(
 				.run_stage(stage)
 				.await
 				.with_context(|| format!("_Runner::run_stage({stage:?})"))?;
-
 			Ok(RunResults::Stage(outcome))
 		}
 		RunStrategy::SingleAttempt(stage) => {
@@ -246,7 +239,6 @@ pub async fn run_with_strategy<C: Ctx>(
 				.execute_attempt(stage)
 				.await
 				.with_context(|| format!("_Runner::execute_attempt({stage:?})"))?;
-
 			Ok(RunResults::Attempt(outcome))
 		}
 	}

@@ -237,6 +237,7 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 		let session = &self.session();
 		session.dir.clone()
 	}
+
 	async fn run_stage_inner(&mut self, stage: Stage) -> Result<StageOutcome> {
 		// Move the ORIGINAL implementation of run_stage here.
 		todo!("move existing implementation here")
@@ -1301,6 +1302,7 @@ impl<'a, C: Ctx> _Runner<'a, C> {
 			.wait_for_intervention(stage, attempt, reason, input_rx)
 			.await
 	}
+
 	pub fn initialize(pipeline: Pipeline, runtime: _Runtime<C>) -> PipelineState<C> {
 		PipelineState { pipeline, runtime }
 	}
