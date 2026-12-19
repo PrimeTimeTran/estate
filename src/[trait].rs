@@ -1,6 +1,6 @@
 //! ## [Traits]
 //!
-//! The collection of traits used through the codebase
+//! Traits used through this codebase
 //!
 use crate::prelude::*;
 
