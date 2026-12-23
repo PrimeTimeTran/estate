@@ -1,6 +1,7 @@
 #![allow(warnings)]
 // foo, bar, baz, qux, quux, corge, grault, garply, waldo, fred, plugh, xyzzy, and thud
 // spam, ham, eggs, salt, bacon, toast, cheese, sausage
+// nood, oni, bro, bo, suong, cil, lime, 
 fn main() {
 	struct Foo<C, S> {
 		state: S,

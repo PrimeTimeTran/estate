@@ -21,6 +21,8 @@ use estate::prelude::*;
 ///
 // #[cfg(feature = "native")]
 fn main() -> Result<()> {
+  // $ cargo run --bin native --no-default-features --features "native,daemon,macos"
+  // 
 	// let host = Host::init().unwrap_or_else(|err| {
 	//     eprintln!("Host::init() failed:\n{err:#}");
 	//     std::process::exit(1);

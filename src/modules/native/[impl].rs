@@ -15,7 +15,7 @@ pub enum AppMode {
 
 pub fn get_app_mode() -> AppMode {
 	#[cfg(feature = "native")]
-	let mode = AppMode::Daemon;
+	let mode = AppMode::Gui;
 	#[cfg(feature = "web")]
 	let mode = AppMode::Daemon;
 	#[cfg(feature = "daemon")]

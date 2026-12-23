@@ -12,6 +12,9 @@ use estate::{
 	},
 };
 
+// Run server
+// cargo run --bin server --features=native
+// 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
 	tracing_subscriber::fmt::init();

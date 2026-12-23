@@ -24,6 +24,9 @@ use cli;
 
 #[tokio::main]
 pub async fn main() -> Result<(), Box<dyn std::error::Error>> {
+	// let recorder = init_tracing();
+	// tracing::info!("Starting demonstration");
+
 	dotenvy::dotenv().ok();
 	let _cli = cli::context::parse();
 	let mut config = LogConfig::load()?;

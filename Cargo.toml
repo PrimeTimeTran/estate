@@ -52,10 +52,6 @@ path = "src/bin/_base.rs"
 name = "core"
 path = "src/bin/[core].rs"
 
-[[bin]]
-name = "mpl"
-path = "src/bin/[mpl].rs"
-
 # Bins of Estate or high likelyhood for seperate crate/project
 # should be wrapped with [] to identify them clearly. It means we do have some
 # concrete idea of how we must have this in the src long term.
@@ -134,6 +130,7 @@ daemon = []
 windows = []
 
 native = [
+  "dep:logger",
   "dep:notify",
   "dep:cli",
   "dep:demand",
@@ -171,6 +168,7 @@ macros-decl = { workspace = true }
 macros-proc = { workspace = true }
 macros = { workspace = true }
 revelation = { workspace = true }
+logger = { workspace = true, optional = true }
 # cli = { workspace = true, path = "../cli", optional = true, version = "0.0.1" }
 # cli = { optional = true, path = "../cli", version = "0.0.1" }
 cli = { workspace = true, optional = true }

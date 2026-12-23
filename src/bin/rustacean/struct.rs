@@ -2,7 +2,13 @@
 fn structs() {
 	// ## Classic C-Structs(Named Fields)
 	//
-	// These are the most common structs. They define a type with named fields enclosed in curly braces {}, making data accessible via dot notation (struct_name.field_name). [1] (https://exercism.org/tracks/rust/concepts/structs), [2] (https://doc.rust-lang.org/rust-by-example/custom_types/structs.html), [3] (https://rustify.rs/glossary/struct), [4] (https://doc.rust-lang.org/std/keyword.struct.html)
+	// These are the most common structs. They define a type with 
+	// named fields enclosed in curly braces {}, making data accessible 
+	// via dot notation (struct_name.field_name). 
+	// [1] (https://exercism.org/tracks/rust/concepts/structs), 
+	// [2] (https://doc.rust-lang.org/rust-by-example/custom_types/structs.html), 
+	// [3] (https://rustify.rs/glossary/struct), 
+	// [4] (https://doc.rust-lang.org/std/keyword.struct.html)
 	//
 	// Definition
 	struct User {
