@@ -269,6 +269,26 @@ where
 }
 
 impl App<Context> {
+	fn run_daemon_foreground(&mut self) -> Result<()> {
+		tracing::debug!("run_daemon");
+		let hid = self.host.start()?;
+		self.workers.push(hid);
+		self.init_daemon();
+		self
+			.worker()
+			.block_on(async { tokio::signal::ctrl_c().await });
+		Ok(())
+	}
+	fn run_daemon_2(&mut self) -> Result<()> {
+		tracing::debug!("starting daemon");
+		self.init_services()?;
+		let hid = self.host.start()?;
+		self.workers.push(hid);
+		self.init_daemon();
+		// Stay alive until supervisor terminates us
+		self.host.worker.wait_for_ctrl_c();
+		Ok(())
+	}
 	pub fn api(&self) -> &ApiService {
 		self.host.api()
 	}
@@ -298,41 +318,12 @@ impl App<Context> {
 
 		Ok(())
 	}
-	fn run_daemon_foreground(&mut self) -> Result<()> {
-		tracing::debug!("run_daemon");
-		let hid = self.host.start()?;
-		self.workers.push(hid);
-		self.init_daemon();
-		self
-			.worker()
-			.block_on(async { tokio::signal::ctrl_c().await });
-		Ok(())
-	}
-
-	fn run_daemon_2(&mut self) -> Result<()> {
-		tracing::debug!("starting daemon");
-		self.init_services()?;
-		let hid = self.host.start()?;
-		self.workers.push(hid);
-		self.init_daemon();
-		// Stay alive until supervisor terminates us
-		self.host.worker.wait_for_ctrl_c();
-		Ok(())
-	}
-
 	pub fn run_daemon(&mut self) -> Result<()> {
 		let hid = self.host.start()?;
 		self.workers.push(hid);
 		self.init_daemon();
 		// self.host.worker.wait_for_shutdown();
 		// macos_create_bg_daemon();
-		Ok(())
-	}
-
-	async fn daemon_loop(&mut self) -> Result<()> {
-		self.host.start()?;
-		self.init_daemon();
-		tokio::signal::ctrl_c().await?;
 		Ok(())
 	}
 	pub fn run_gui(&mut self) -> Result<()> {
@@ -362,6 +353,13 @@ impl App<Context> {
 				.run_app(&mut renderer)
 				.map_err(|err| anyhow::anyhow!("GUI event loop failed: {err}"))?;
 		}
+		Ok(())
+	}
+
+	async fn daemon_loop(&mut self) -> Result<()> {
+		self.host.start()?;
+		self.init_daemon();
+		tokio::signal::ctrl_c().await?;
 		Ok(())
 	}
 }

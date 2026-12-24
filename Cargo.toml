@@ -111,6 +111,11 @@ path = "src/bin/platform.web.rs"
 name = "win"
 path = "src/bin/platform.win.rs"
 
+[[example]]
+# cargo run --example tray
+name = "tray"
+required-features = ["native"]
+
 
 # Cargo Features
 ## https://doc.rust-lang.org/cargo/reference/features.html

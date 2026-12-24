@@ -49,8 +49,7 @@ pub fn init_logging(config: &LogConfig) -> anyhow::Result<()> {
 	// 	.with_thread_ids(false)
 	let file = if config.file.enabled {
 		let dir = crate::native::resolver::engine_data_dir()?;
-		eprintln!("engine_data_dir = {}", dir.display());
-
+		eprintln!("🏁 engine_data_dir = {}", dir.display());
 		let path = dir.join("estate.log");
 		eprintln!("log path = {}", path.display());
 

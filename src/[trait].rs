@@ -428,7 +428,7 @@ use crate::{e, ui::Layout};
 /// A screen-level coordinator.
 ///
 /// A `Screen` defines the composition and behavior of a complete application
-/// screen. It configures which Views are placed into which Layout regions and
+/// screen. It configures which Views are placed into Layout regions and
 /// coordinates state or behavior that spans multiple Views.
 ///
 /// A Screen does not own the physical UI regions themselves. Those are owned

@@ -9,8 +9,9 @@ macro_rules! grpc_endpoint {
 	};
 }
 
-pub static START_VIEW: ViewType = ViewType::ProblemScreen;
-pub static START_WINDOW: WindowType = WindowType::ProblemScreen;
+pub static START_VIEW: ViewType = ViewType::DashboardScreen;
+pub static START_WINDOW: WindowType = WindowType::DashboardScreen;
+
 pub static AGENT_GEN_URL: &str = "http://localhost:11434/api/generate";
 pub static ESTATE_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub static HMR_CHART_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/data/chart.json");
