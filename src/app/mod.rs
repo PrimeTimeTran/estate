@@ -30,3 +30,10 @@ pub mod app_prelude;
 #[cfg(not(all(feature = "web", target_arch = "wasm32")))]
 #[path = "./web.app.stub.rs"]
 pub mod app_web;
+
+#[cfg(not(all(feature = "native", target_arch = "macos")))]
+#[path = "./native.app.rs"]
+pub mod native_app;
+
+#[cfg(all(test, feature = "native", target_os = "macos"))]
+pub(crate) mod test_support;

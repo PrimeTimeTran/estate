@@ -7,6 +7,30 @@ where
 	NativeCtx: Ctx + 'static,
 	S: Send + Sync + 'static,
 {
+	fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+		tracing::debug!("about_to_wait");
+		// self.app.update();
+		#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+		while let Ok(event) = MenuEvent::receiver().try_recv() {
+			tracing::debug!("MenuEvent::receiver");
+			println!("MenuEvent::receiver");
+			self.handle_event(event, event_loop);
+		}
+	}
+	fn device_event(
+		&mut self,
+		_event_loop: &ActiveEventLoop,
+		_device_id: winit::event::DeviceId,
+		_event: winit::event::DeviceEvent,
+	) {
+		tracing::debug!("device_event");
+	}
+	fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+		tracing::debug!("exiting")
+	}
+	fn memory_warning(&mut self, _event_loop: &ActiveEventLoop) {
+		tracing::debug!("memory_warning")
+	}
 	fn new_events(&mut self, _event_loop: &ActiveEventLoop, _cause: winit::event::StartCause) {
 		tracing::debug!("new_events")
 	}
@@ -21,6 +45,9 @@ where
 		if self.windows.is_empty() {
 			self.open_window(event_loop, crate::START_WINDOW);
 		}
+	}
+	fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
+		tracing::debug!("suspended")
 	}
 	fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: AppEvent) {
 		tracing::debug!("user_event");
@@ -103,34 +130,6 @@ where
 			_ => {}
 		}
 	}
-	fn device_event(
-		&mut self,
-		_event_loop: &ActiveEventLoop,
-		_device_id: winit::event::DeviceId,
-		_event: winit::event::DeviceEvent,
-	) {
-		tracing::debug!("device_event");
-	}
-	fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-		tracing::debug!("about_to_wait");
-		// self.app.update();
-		#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-		while let Ok(event) = MenuEvent::receiver().try_recv() {
-			tracing::debug!("MenuEvent::receiver");
-			println!("MenuEvent::receiver");
-			self.handle_event(event, event_loop);
-		}
-	}
-	fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
-		tracing::debug!("suspended")
-	}
-	fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
-		tracing::debug!("exiting")
-	}
-
-	fn memory_warning(&mut self, _event_loop: &ActiveEventLoop) {
-		tracing::debug!("memory_warning")
-	}
 }
 
 impl<C, S> Renderer<C, S>
@@ -138,6 +137,16 @@ where
 	C: Ctx,
 	S: 'static,
 {
+	pub fn app_context(&mut self) -> AppContext<'_, C, S> {
+		AppContext {
+			context: self.context.as_ref(),
+			state: &mut self.state,
+			// event_rx: &mut self.event_rx,
+			event_tx: &mut self.event_tx,
+			input: IOState::default(),
+			last_revision: 0,
+		}
+	}
 	pub fn new(
 		context: Arc<C>,
 		state: S,
@@ -156,7 +165,6 @@ where
 			view: ViewType::MarkdownScreen,
 			#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 			windows: vec![],
-
 			#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 			menu_bar: None,
 			#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
@@ -193,7 +201,6 @@ where
 			}
 		}
 	}
-
 	pub fn sync_views(&mut self) {
 		tracing::info!("sync_views");
 		#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
@@ -209,16 +216,6 @@ where
 		self.view = view;
 		self.sync_views();
 	}
-	pub fn app_context(&mut self) -> AppContext<'_, C, S> {
-		AppContext {
-			context: self.context.as_ref(),
-			state: &mut self.state,
-			// event_rx: &mut self.event_rx,
-			event_tx: &mut self.event_tx,
-			input: IOState::default(),
-			last_revision: 0,
-		}
-	}
 }
 
 impl<NativeCtx, S> Renderer<NativeCtx, S>
@@ -231,10 +228,13 @@ where
 	}
 	fn open_window(&mut self, event_loop: &ActiveEventLoop, kind: WindowType) {
 		tracing::debug!(" open window start");
-		#[cfg(feature = "daemon")]
-		{
-			return;
-		}
+		// Run as daemon only
+		// - Tray app(Docker Desktop)
+		// - Background Daemon(LSP)
+		// #[cfg(feature = "daemon")]
+		// {
+		// 	return;
+		// }
 		if self.window_by_type(kind).is_some() {
 			return;
 		}

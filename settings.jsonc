@@ -1,10 +1,12 @@
 {
+	"has_tray_icon": true,
+
 	"type": "rusty-ai",
 	"is_tray_app": true,
 	"is_tray_visible": true,
 	"setting_from_type_project": "hi there",
 	// "default"
-	// "pwd", 
+	// "pwd",
 	"dir.output": "pwd",
-	"dir.logs": "pwd",
+	"dir.logs": "pwd"
 }
