@@ -8,6 +8,7 @@ pub struct ScreenInstance<C, S> {
 	pub kind: ViewType,
 	pub screen: Box<dyn Screen<C, S>>,
 	pub layout: Layout<C, S>,
+	configured: bool,
 }
 
 impl<C, S> fmt::Debug for ScreenInstance<C, S> {
@@ -37,11 +38,16 @@ where
 			kind,
 			screen,
 			layout: Layout::new(),
+			configured: false,
 		}
 	}
 
 	pub fn draw(&mut self, ui: &mut egui::Ui, ctx: &mut AppContext<'_, C, S>) {
 		tracing::debug!("ScreenInstance::draw");
+		if !self.configured {
+			self.screen.configure(&mut self.layout, ctx);
+			self.configured = true;
+		}
 		self.layout.draw(ui, ctx);
 	}
 	pub fn event(&mut self, event: &e::Event, ctx: &mut AppContext<'_, C, S>) {

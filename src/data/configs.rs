@@ -17,7 +17,7 @@ pub static ESTATE_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub static HMR_CHART_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/data/chart.json");
 
 pub static INTRINSIC_FILES: [&str; 3] = ["default.settings.json", "settings.json", "key-map.json"];
-pub static MARKDOWN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/data/corpus.md");
+pub static MARKDOWN: &str = include_str!("corpus.md");
 
 pub static PIPELINE_DIAGRAM: &str =
 	concat!(env!("CARGO_MANIFEST_DIR"), "/estate/1-estate-diagram.md");

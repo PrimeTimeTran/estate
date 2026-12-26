@@ -99,7 +99,8 @@ where
 			.gui_state
 			.on_window_event(&window.window.instance, &event);
 
-		if response.repaint {
+		// egui-winit also asks for a repaint after `RedrawRequested`, which would never stop.
+		if response.repaint && event != WindowEvent::RedrawRequested {
 			window.window.instance.request_redraw();
 		}
 
@@ -162,7 +163,7 @@ where
 			state,
 			event_tx,
 			context,
-			view: ViewType::DashboardScreen,
+			view: crate::START_VIEW,
 			#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 			windows: vec![],
 			#[cfg(all(feature = "native", not(target_arch = "wasm32")))]

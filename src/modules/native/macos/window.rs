@@ -303,11 +303,11 @@ where
 			platform_output: _,
 			shapes,
 			mut textures_delta,
-			viewport_output: _,
+			viewport_output,
 			..
 		} = output;
 
-		let _view = surface_texture
+		let view = surface_texture
 			.texture
 			.create_view(&wgpu::TextureViewDescriptor::default());
 
@@ -344,7 +344,7 @@ where
 			&screen_descriptor,
 		);
 
-		// self.render_pass(&mut encoder, &view, &clipped_primitives, &screen_descriptor);
+		self.render_pass(&mut encoder, &view, &clipped_primitives, &screen_descriptor);
 
 		self.queue.submit(Some(encoder.finish()));
 
@@ -353,44 +353,52 @@ where
 		}
 		self.queue.present(surface_texture);
 		textures_delta.clear();
+
+		// egui asks for another frame right away while something is animating.
+		if viewport_output
+			.values()
+			.any(|viewport| viewport.repaint_delay.is_zero())
+		{
+			self.instance.request_redraw();
+		}
 		Ok(())
 	}
 
-	// fn render_pass(
-	// 	&mut self,
-	// 	encoder: &mut wgpu::CommandEncoder,
-	// 	view: &wgpu::TextureView,
-	// 	primitives: &[gui::ClippedPrimitive],
-	// 	screen_descriptor: &egui_wgpu::ScreenDescriptor,
-	// ) {
-	// 	let render_pass = encoder.begin_render_pass(
-	// 		&(wgpu::RenderPassDescriptor {
-	// 			label: Some("egui-render-pass"),
-	// 			color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-	// 				view,
-	// 				depth_slice: None,
-	// 				resolve_target: None,
-	// 				ops: wgpu::Operations {
-	// 					load: wgpu::LoadOp::Clear(wgpu::Color {
-	// 						r: 0.08,
-	// 						g: 0.08,
-	// 						b: 0.08,
-	// 						a: 1.0,
-	// 					}),
-	// 					store: wgpu::StoreOp::Store,
-	// 				},
-	// 			})],
-	// 			depth_stencil_attachment: None,
-	// 			timestamp_writes: None,
-	// 			occlusion_query_set: None,
-	// 			multiview_mask: None,
-	// 		}),
-	// 	);
-	// 	let mut render_pass = render_pass.forget_lifetime();
-	// 	self
-	// 		.renderer
-	// 		.render(&mut render_pass, primitives, screen_descriptor);
-	// }
+	fn render_pass(
+		&mut self,
+		encoder: &mut wgpu::CommandEncoder,
+		view: &wgpu::TextureView,
+		primitives: &[gui::ClippedPrimitive],
+		screen_descriptor: &egui_wgpu::ScreenDescriptor,
+	) {
+		let render_pass = encoder.begin_render_pass(
+			&(wgpu::RenderPassDescriptor {
+				label: Some("egui-render-pass"),
+				color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+					view,
+					depth_slice: None,
+					resolve_target: None,
+					ops: wgpu::Operations {
+						load: wgpu::LoadOp::Clear(wgpu::Color {
+							r: 0.08,
+							g: 0.08,
+							b: 0.08,
+							a: 1.0,
+						}),
+						store: wgpu::StoreOp::Store,
+					},
+				})],
+				depth_stencil_attachment: None,
+				timestamp_writes: None,
+				occlusion_query_set: None,
+				multiview_mask: None,
+			}),
+		);
+		let mut render_pass = render_pass.forget_lifetime();
+		self
+			.renderer
+			.render(&mut render_pass, primitives, screen_descriptor);
+	}
 	fn egui_view(&mut self, _ctx: &egui::Context) {
 		doc!(
 			r#"

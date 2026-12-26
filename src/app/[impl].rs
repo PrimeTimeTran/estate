@@ -9,7 +9,6 @@ where
 	pub fn context(self) -> Arc<C> {
 		self.host.context()
 	}
-
 	pub fn init_services(&mut self) -> Result<()> {
 		tracing::debug!("🏁 App init services");
 		self.init_api()?;

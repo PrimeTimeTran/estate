@@ -1,7 +1,7 @@
 use crate::{model::resolver::workspace_cargo_path, prelude::*};
 use anyhow::{Context as AnyhowCtx, Result};
 use tracing_subscriber::{
-	EnvFilter, Layer, filter::LevelFilter, fmt, layer::SubscriberExt, util::SubscriberInitExt,
+	EnvFilter, Layer, fmt, layer::SubscriberExt, util::SubscriberInitExt,
 };
 
 /// ## [LogLevel]
@@ -68,7 +68,7 @@ pub fn init_logging(config: &LogConfig) -> anyhow::Result<()> {
 				.with_file(true)
 				.with_line_number(true)
 				.with_ansi(false)
-				.with_filter(LevelFilter::TRACE),
+				.with_filter(config.terminal_filter()?),
 		)
 	} else {
 		None
