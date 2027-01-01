@@ -50,7 +50,7 @@ pub struct EstateState {
 }
 
 #[cfg(feature = "web")]
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct HostClock;
 
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]

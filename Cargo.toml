@@ -241,7 +241,6 @@ egui-winit.workspace = true
 eframe = { workspace = true, optional = true }
 egui_commonmark = { workspace = true }
 egui_extras = { workspace = true, optional = true }
-mach2 = "0.7.0"
 terminal_size = "0.4.4"
 unicode-width = "0.2.2"
 
@@ -294,6 +293,7 @@ windows-sys = { version = "0.61", features = [
 # ============================================================
 
 [target.'cfg(target_os = "macos")'.dependencies]
+mach2 = "0.7.0"
 objc2 = { workspace = true, optional = true }
 objc2-app-kit = { workspace = true, optional = true }
 objc2-foundation = { workspace = true, optional = true }
