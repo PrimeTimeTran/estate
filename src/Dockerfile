@@ -11,7 +11,7 @@ RUN apt-get update \
 RUN useradd --uid 1000 --create-home runner
 
 # Main dispatcher.
-COPY src/tool/runner.sh /usr/local/bin/runner
+COPY src/runner.sh /usr/local/bin/runner
 
 # Language-specific runners.
 COPY src/tool/runner/rust/runner.sh /usr/local/bin/runner.rust.sh

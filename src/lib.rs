@@ -22,7 +22,6 @@
 //!
 //! - [Laptop/Desktop](NativeApp)
 //! - [Web/Browser](WebApp)
-//!
 
 #![allow(warnings)]
 #![allow(unused_variables)]

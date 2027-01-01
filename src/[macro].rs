@@ -9,14 +9,43 @@
 /// Parse  string file path quickly and easily.
 #[macro_export]
 macro_rules! problem_source {
-	($problem:literal, Rust) => {
-		include_str!(concat!("../data/problems/", $problem, "/success.rs"))
+	($problem:expr, Rust) => {
+		include_str!(concat!(
+			env!("CARGO_MANIFEST_DIR"),
+			"/src/data/problems/",
+			$problem,
+			"/success.rs"
+		))
 	};
-	($problem:literal, Python) => {
-		include_str!(concat!("../data/problems/", $problem, "/success.py"))
+	($problem:expr, Python) => {
+		include_str!(concat!(
+			env!("CARGO_MANIFEST_DIR"),
+			"/src/data/problems/",
+			$problem,
+			"/success.py"
+		))
 	};
-	($problem:literal, JavaScript) => {
-		include_str!(concat!("../data/problems/", $problem, "/success.js"))
+	($problem:expr, JavaScript) => {
+		include_str!(concat!(
+			env!("CARGO_MANIFEST_DIR"),
+			"/src/data/problems/",
+			$problem,
+			"/success.js"
+		))
+	};
+}
+
+#[macro_export]
+macro_rules! default_problem {
+	() => {
+		"two-sum"
+	};
+}
+
+#[macro_export]
+macro_rules! default_problem_source {
+	($language:ident) => {
+		problem_source!(default_problem!(), $language)
 	};
 }
 

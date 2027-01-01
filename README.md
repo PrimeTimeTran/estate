@@ -4,6 +4,12 @@ The purpose of this project is to explore all the things possible with Rust via 
 
 It includes binaries ready to install
 
+- Type State
+- Dependency Injection
+- Desktop App
+- Tray Icon
+- Server(GRPC)
+
 ## Docs
 
 ```sh

@@ -73,6 +73,8 @@ required-features = ["native"]
 name = "run"
 path = "src/bin/[run].rs"
 
+# Check LC Module works
+# Docker, 
 [[bin]]
 name = "runner"
 path = "src/bin/[runner].rs"
@@ -99,6 +101,8 @@ name = "server"
 path = "src/bin/type.server.rs"
 required-features = ["native"]
 
+# Platform specific bins for checking all platforms compile
+# 
 [[bin]]
 name = "unix"
 path = "src/bin/platform.unix.rs"
