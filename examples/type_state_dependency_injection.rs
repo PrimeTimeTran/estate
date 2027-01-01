@@ -68,6 +68,7 @@ struct Native {
 	api: DiskApi,
 	clock: SystemClock,
 }
+
 impl Native {
 	fn new() -> Self {
 		Self {

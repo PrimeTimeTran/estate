@@ -1,8 +1,8 @@
 use estate::prelude::*;
 
 /// ## [Native Entry]
-///
 /// 
+///
 #[cfg(feature = "native")]
 fn main() -> Result<()> {
 	// cargo run --bin core --features=native,daemon

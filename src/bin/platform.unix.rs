@@ -13,7 +13,6 @@ fn main() -> io::Result<()> {
 	result
 }
 
-//
 // #[derive(Debug, Clone, Copy)]
 // enum MouseButton {
 // 	Left,

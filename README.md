@@ -1,4 +1,10 @@
-# Docs
+# Loi Tran's Rust Kitchen Sink
+
+The purpose of this project is to explore all the things possible with Rust via examples.
+
+It includes binaries ready to install
+
+## Docs
 
 ```sh
 cargo doc -p estate --open
