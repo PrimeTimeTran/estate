@@ -24,10 +24,9 @@
 //!
 use uuid::Timestamp;
 
-use crate::{
-	prelude::{SdlcEvent, *},
-	proto::types as proto_types,
-};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::prelude::SdlcEvent;
+use crate::{prelude::*, proto::types as proto_types};
 
 pub mod broadcast;
 pub use broadcast::*;
@@ -75,6 +74,7 @@ pub mod create {
 	pub fn app(kind: EventKind) -> Event {
 		Event::app(kind)
 	}
+	#[cfg(not(target_arch = "wasm32"))]
 	pub fn sdlc(event: SdlcEvent) -> Event {
 		Event::sdlc(event)
 	}
@@ -122,6 +122,8 @@ pub enum AppEvent {
 ///
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub enum EventKind {
+	// Agent and SDLC code is native only, so web never sees these two kinds.
+	#[cfg(not(target_arch = "wasm32"))]
 	Sdlc(SdlcEvent),
 	ApiError(String),
 	CacheInvalidated {
@@ -225,6 +227,7 @@ pub enum EventKind {
 		modifiers: ModifierSnapshot,
 	},
 
+	#[cfg(not(target_arch = "wasm32"))]
 	Agent(AgentEvent),
 	ActiveAppChanged {
 		name: String,
@@ -332,6 +335,7 @@ impl Event {
 	pub fn editor(kind: EventKind) -> Self {
 		Self::new(EventSource::Editor, kind)
 	}
+	#[cfg(not(target_arch = "wasm32"))]
 	pub fn sdlc(event: SdlcEvent) -> Self {
 		Self::new(EventSource::Sdlc, EventKind::Sdlc(event))
 	}

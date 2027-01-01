@@ -12,9 +12,12 @@ where
 	pub fn init_services(&mut self) -> Result<()> {
 		tracing::debug!("🏁 App init services");
 		self.init_api()?;
-		self.host.start();
-		let handle = self.worker().start_grpc_server();
-		self.workers.push(handle);
+		#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+		{
+			self.host.start();
+			let handle = self.worker().start_grpc_server();
+			self.workers.push(handle);
+		}
 		let handle = self.start_clock()?;
 		self.workers.push(handle);
 

@@ -1,5 +1,5 @@
 use super::app::Context;
-use crate::prelude::*;
+use crate::{prelude::*, traits::Worker};
 
 impl<C: Ctx> Host<C> {
 	pub fn new(context: Arc<C>) -> anyhow::Result<Self> {

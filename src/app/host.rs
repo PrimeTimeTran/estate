@@ -189,6 +189,7 @@ where
 		self.spawn_ctrl_c(tx);
 		let _ = rx.recv();
 	}
+	#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 	pub fn wait_for_shutdown(&self) {
 		self.runtime.block_on(async {
 			self.shutdown.cancelled().await;

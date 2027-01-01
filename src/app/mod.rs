@@ -31,7 +31,7 @@ pub mod app_prelude;
 #[path = "./web.app.stub.rs"]
 pub mod app_web;
 
-#[cfg(not(all(feature = "native", target_arch = "macos")))]
+#[cfg(not(target_arch = "wasm32"))]
 #[path = "./native.app.rs"]
 pub mod native_app;
 

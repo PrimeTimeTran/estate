@@ -1638,23 +1638,6 @@ pub struct MacosHid {
 	pub sequence: Vec<Trigger>,
 	pub last_tap: HashMap<Key, std::time::Instant>,
 }
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ModifierSnapshot {
-	pub shift_left: bool,
-	pub shift_right: bool,
-
-	pub ctrl_left: bool,
-	pub ctrl_right: bool,
-
-	pub opt_left: bool,
-	pub opt_right: bool,
-
-	pub cmd_left: bool,
-	pub cmd_right: bool,
-
-	pub caps: bool,
-	pub function: bool,
-}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Modifiers {
 	#[serde(rename = "leftShift")]
